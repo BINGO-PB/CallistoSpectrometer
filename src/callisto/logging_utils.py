@@ -1,10 +1,10 @@
 """Infra de logging compartilhada do projeto."""
 
 import logging
-import os
 import sys
+from pathlib import Path
 
-logger = logging.getLogger("e-callisto")
+logger = logging.getLogger("callisto")
 logger.setLevel(logging.INFO)
 _handler = logging.StreamHandler(sys.stderr)
 _handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
@@ -30,13 +30,14 @@ def logprintf(level: int, fmt: str, *args: object) -> None:
         logger.info(msg)
 
 
-def setup_file_logging(logdir: str, log_filename: str = "ecallisto.log") -> str:
-    os.makedirs(logdir, exist_ok=True)
-    if not os.access(logdir, os.W_OK):
+def setup_file_logging(logdir: str, log_filename: str = "callisto.log") -> str:
+    log_path = Path(logdir)
+    log_path.mkdir(parents=True, exist_ok=True)
+    if not log_path.is_dir():
         raise PermissionError(f"Cannot write to log directory: {logdir}")
 
-    logfile = os.path.join(logdir, log_filename)
+    logfile = log_path / log_filename
     fh = logging.FileHandler(logfile)
     fh.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
     logger.addHandler(fh)
-    return logfile
+    return str(logfile)

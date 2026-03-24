@@ -1,14 +1,14 @@
 # callisto
 
-Python daemon for data acquisition from e-Callisto radio spectrometers.
+Python daemon for data acquisition from Callisto radio spectrometers.
 
-> This repository provides a modern, async Python reimplementation of the
-> original C-based `ecallisto` daemon, with a hexagonal architecture and
+> This repository provides a modern, async Python daemon for Callisto
+> radio spectrometer receivers, with a hexagonal architecture and
 > optional ZeroMQ streaming for downstream pipelines (e.g. BINGO / KUNLUN).
 
 ## Features
 
-- Compatible serial protocol with legacy e-Callisto receivers.
+- Compatible serial protocol with Callisto receivers.
 - Hexagonal architecture (`domain` / `application` / `ports` / `adapters`).
 - FITS and HDF5 writers, with headers defined from JSON templates
 	(`docs/fitsheader.json`, `docs/hdf5atrrbs.json`).
@@ -30,14 +30,9 @@ To install with optional ZeroMQ support:
 pip install .[zmq]
 ```
 
-After installing, the following entry points are available:
+After installing, the following entry point is available:
 
 - `callisto`
-- `ecallisto` (alias for compatibility)
-
-Both resolve to the same Python CLI and will fall back to the legacy C
-daemon if it is available on the system, otherwise running the pure
-Python implementation.
 
 ## Quick start
 
@@ -64,7 +59,7 @@ Python implementation.
 
 If the hardware does not respond to the serial handshake, the Python
 daemon will refuse to enter RUNNING state and will log the reason in
-`ecallisto.log` under the configured log directory.
+`callisto.log` under the configured log directory.
 
 ## ZeroMQ streaming
 

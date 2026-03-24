@@ -1,0 +1,11 @@
+2026-03-04 23:29:32,030 INFO: File logging initialised at /home/lbarosi/code/callisto/config/log/ecallisto.log
+2026-03-04 23:29:32,030 WARNING: No channel frequencies loaded from /home/lbarosi/code/callisto/config/frq0400.cfg
+2026-03-04 23:29:32,031 WARNING: ZMQ publisher init failed: not all arguments converted during string formatting
+2026-03-04 23:29:32,031 INFO: Starting Python Callisto daemon: net_port=5000
+2026-03-04 23:29:32,031 INFO: Python Callisto TCP control server listening on 5000
+2026-03-04 23:30:33,765 INFO: File logging initialised at /home/lbarosi/code/callisto/config/log/ecallisto.log
+2026-03-04 23:30:33,766 INFO: Loaded 400 channel frequencies from /home/lbarosi/code/callisto/config/frq00400.cfg
+2026-03-04 23:30:33,766 WARNING: ZMQ publisher init failed: not all arguments converted during string formatting
+2026-03-04 23:30:33,766 INFO: Starting Python Callisto daemon: net_port=5000
+2026-03-04 23:30:33,766 INFO: Python Callisto TCP control server listening on 5000
+2026-03-04 23:42:18,551 INFO: Client connected from 127.0.0.1:48904

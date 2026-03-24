@@ -63,7 +63,7 @@ class Config(BaseModel):
     serialport: str = "/dev/ttyS0"
     filetime: int = 60
     samplerate: int = 1
-    net_port: int = 0
+    net_port: int = 5000  # TCP control server port (0 = disabled)
     datadir: str = "/var/lib/callisto"
     logdir: str = "/var/log/callisto"
     ovsdir: str = "/var/lib/callisto/overview"

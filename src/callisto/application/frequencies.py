@@ -13,8 +13,8 @@ Last modified: 2026-02-24
 
 from __future__ import annotations
 
-import os
 import re
+from pathlib import Path
 from typing import Iterable
 
 _PAIR_RE = re.compile(r"^\[(?P<key>[^\]]+)\]\s*=\s*(?P<value>.*)$")
@@ -91,9 +91,10 @@ def load_frequencies(path: str) -> list[float]:
     expected to handle by falling back to synthetic indices.
     """
 
-    if not os.path.isfile(path):
+    path_obj = Path(path)
+    if not path_obj.is_file():
         return []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path_obj, "r", encoding="utf-8") as f:
         return load_frequencies_from_lines(f.readlines())
 
 

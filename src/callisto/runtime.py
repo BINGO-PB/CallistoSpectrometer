@@ -29,6 +29,7 @@ from .constants import (
     EEPROM_READY,
     ID_QUERY,
     ID_RESPONSE,
+    MAX_MESSAGE,
     MESSAGE_END,
     MESSAGE_START,
     OVERVIEW,

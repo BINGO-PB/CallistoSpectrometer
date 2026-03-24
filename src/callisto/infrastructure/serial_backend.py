@@ -13,10 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-import os
 import queue
 import sys
 import threading
+from pathlib import Path
 from typing import Callable
 
 
@@ -61,8 +61,8 @@ class AsyncSerialBackend:
     def _import_external_module(self, module_name: str):
         """Import external module while avoiding collision with local ``serial.py``."""
 
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        cwd = os.getcwd()
+        script_dir = str(Path(__file__).resolve().parent)
+        cwd = str(Path.cwd())
         removed: list[str] = []
 
         for p in list(sys.path):

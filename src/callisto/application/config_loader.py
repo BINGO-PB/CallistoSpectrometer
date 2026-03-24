@@ -1,4 +1,4 @@
-# LB:COMMENT::Estamos usando OS para lidar com pastas, vamos mudar para pathlib , em todo o projeto.
+# LB:COMMENT::Estamos usando pathlib para lidar com pastas, em todo o projeto.
 """callisto/application/config_loader.py
 
 Configuration and schedule loaders for Callisto.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 from datetime import time
+from pathlib import Path
 from typing import Iterable, Mapping
 
 from ..domain import Config, ScheduleEntry
@@ -147,10 +148,11 @@ def load_config(
     cfg = Config()
 
     if base_dir is None:
-        base_dir = os.path.dirname(os.path.abspath(path)) or os.getcwd()
+        base_dir = str(Path(path).resolve().parent or Path.cwd())
 
-    if os.path.isfile(path):
-        with open(path, "r", encoding="utf-8") as f:
+    path_obj = Path(path)
+    if path_obj.is_file():
+        with open(path_obj, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#") or line.startswith("//"):
@@ -163,12 +165,13 @@ def load_config(
                 cfg = _apply_cfg_pair(cfg, key, value)
 
     # resolve relative directories against base_dir
-    if not os.path.isabs(cfg.datadir):
-        cfg = cfg.model_copy(update={"datadir": os.path.join(base_dir, cfg.datadir)})
-    if not os.path.isabs(cfg.logdir):
-        cfg = cfg.model_copy(update={"logdir": os.path.join(base_dir, cfg.logdir)})
-    if not os.path.isabs(cfg.ovsdir):
-        cfg = cfg.model_copy(update={"ovsdir": os.path.join(base_dir, cfg.ovsdir)})
+    base_path = Path(base_dir)
+    if not Path(cfg.datadir).is_absolute():
+        cfg = cfg.model_copy(update={"datadir": str(base_path / cfg.datadir)})
+    if not Path(cfg.logdir).is_absolute():
+        cfg = cfg.model_copy(update={"logdir": str(base_path / cfg.logdir)})
+    if not Path(cfg.ovsdir).is_absolute():
+        cfg = cfg.model_copy(update={"ovsdir": str(base_path / cfg.ovsdir)})
 
     # validate that key directories exist or can be created and are writable
     for key in ("datadir", "logdir", "ovsdir"):
@@ -176,7 +179,7 @@ def load_config(
         if not value:
             continue
         try:
-            os.makedirs(value, exist_ok=True)
+            Path(value).mkdir(parents=True, exist_ok=True)
         except Exception as exc:  # pragma: no cover - depends on FS/permissions
             logprintf(0, "Failed to create %s directory %s: %s", key, value, exc)
             raise
