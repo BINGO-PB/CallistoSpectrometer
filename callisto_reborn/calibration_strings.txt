@@ -1,0 +1,290 @@
+@W_O
+/_?Ol
+h>s@
+@=W@a
+/_?O
+O(21
+O[]O
+#+$+%+y
+O__O
+/v/f'
+n+/_?O
+H"Y"j"{"
+'/_?O
+/_?O
+E+F+G+i
+/.1,
+H>S@a
+i4tE
+`2rC
+v/f'f'
+o-opp
+v'g'v'
+/#/4/D'X_
+__O"
+X_O:
+g/x/
+#+$+%+!
+'f'w'
+/v/j/
+N__O$
+N__O
+null
+{"status":"error","msg":"INA3221 begin() failed"}
+{"status":"boot","sensor":"ina_case"}
+{"sensor":"INA_CASE"
+,"dht11":{
+"t_c":
+,"rh":
+,"ina3221":{
+"i2c_address":"0x40"
+,"channel_1":{
+"bus_voltage_v":
+,"shunt_voltage_mv":
+,"current_a":
+,"channel_2":{
+,"channel_3":{
+aPp@
+aPp@
+/_?O?
+/_?O1
+/_?O7
+/} d#
+'(0Q
+F/Gp@]A
+F/Op@]J3
+,/"`b.,/(p
+-//}%1
+APP@
+#+$+%+!
+/v/j/
+O__O
+/_?O
+>-8qY
+x/pq
+n/x/
+.aPq
+2`._=
+<_<_=
+/z3(
+'f'w'
+CETHZ Arduino_PrototypeV85.ino; 2016-08-17/cm
+# Controller rfi-monitoring system.
+Version: 
+RESET
+reset executation
+NoiseSourceVoltage=%s Volt
+%s K
+tcu:  
+State of the driver-Relays=
+debug0
+Debug off
+debug1
+Debug on
+echo1
+Echo on
+echo0
+Echo off
+Tcold
+Tsky
+Twarm
+Thot
+TestX
+Test X
+TestY
+Test Y
+Pheat
+Pcool
+Poff
+con1
+Temperature control active
+con0
+Temperature control off
+Tnom
+Tnom%s
+Ttol
+Ttol%s
+illegal command
+Relay switching error.
+Relay switching successful.
+Tcold on
+Thot on
+Twarm on
+Tsky on
+Test X on
+Test Y on
+Tcold off
+Thot off
+Twarm off
+Tsky off
+Test X off
+Test Y off
+Peltier off
+Peltier heating
+Peltier cooling
+a,q,`
+M-B`
+.--(p
+M-H`
+,-/}%4
+O__Oz
+--#p#0
+APP@
+APP@
+APP@0
+APP@H
+APP@
+G^_Oo
+I^_Om
+Q,1, 
+"`$`#
+$3. b
+OD$C
+/w".
+ h".
+// a
++-.~
+z,+-
+U'K2Q
+0/0s
+8/?}85Q
+'PA/
+O__O
+GpU'
+,q, 
+.g-p
+,>6Q
+O__O
+'/)p!01
+,f#1
+/_?Oi
+,f#1
+/_?Oi
+/_?O
+O__O
+,.-(qY
+/_?Oi
+7/0q
+/-)0
+h/9/
+F/S/a,q,>
+2`._=
+<_<_=
+/z3(
+aPp@
+aPp@
+/_?O?
+/_?O9
+/_?O?
+/} d#
+'(0Q
+F/Gp@]A
+F/Op@]J3
+ETHZ Arduino_PrototypeV36.ino; 2016-26-04/R.S
+#Controller_Calibration_Unit!: to show all commands write 'help'. 
+ automatically deactivated
+HF Relay
+Version: 
+RESET
+reset executation
+NoiseSourceVoltage=%s Volt
+%s K
+tcu:  
+State of the driver-Relays=
+re1on
+Relay1 On
+re2on
+Relay2 On
+re3on
+Relay3 On
+re4on
+Relay4 On
+re5on
+Relay5 On
+re6on
+Relay6 On
+re7on
+Relay7 On
+re8on
+Relay8 On
+re9on
+Relay9 On
+re10on
+Relay10 On
+re11on
+Relay11 On
+re12on
+Relay12 On
+re1off
+Relay1 Off
+re2off
+Relay2 Off
+re3off
+Relay3 Off
+re4off
+Relay4 Off
+re5off
+Relay5 Off
+re6off
+Relay6 Off
+re7off
+Relay7 Off
+re8off
+Relay8 Off
+re9off
+Relay9 Off
+re10off
+Relay10 Off
+re11off
+Relay11 Off
+re12off
+Relay12 Off
+orig
+Original position
+Tcold
+Thot
+Twarm
+Tsky
+maxc
+maxc%s
+MAXC
+onc%s
+Tol%s
+Int%s
+nomv
+nomv%s
+NOMV
+del%s
+dly%s
+debug
+debug%s
+DEBUG
+con%1i
+controller activated
+controller deactivated
+test
+test%1i
+HF RelayTest activated
+HF RelayTest deactivated
+TEST
+illegal command
+3Off
+4Off
+HF Relays work great
+HF Relays don't work the right way
+---HFRelaysCounter
+Relay1
+Relay2
+Relay3
+Relay4
+Relay5
+Relay6
+Relay7
+Relay8
+Relay9
+Relay10
+Relay11
+Relay12
+Cooling
+Heating
+$N__O
