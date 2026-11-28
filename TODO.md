@@ -118,12 +118,14 @@ Marcadores em `tests/hardware/`; ver `tests/hardware/README.md`.
 - [x] Aquisição longa (60 s, 49 varreduras) com geração de FITS e HDF5 pelo
       `DataWriterEngine` (`scripts/hw_make_products.py`): `(49, 400)` uint8,
       eixo 900–1292.562 MHz validado.
-- [ ] Corrigir `TITLECOMMENT` no header FITS (12 caracteres → HIERARCH e
-      `VerifyWarning`): usar `TITLE`/`COMMENT` ou documentar o desvio.
+- [x] Corrigir `TITLECOMMENT` no header FITS: agora `titlecomment` → `CONTENT`
+      (7 caracteres) e teste de regressão para keywords ≤ 8.
+- [x] Medir tempo de sweep (`M`) para overview e `frq00400`: `M2` ≈ 2,95 ms/canal
+      (13120 canais ≈ 38,6 s; 400 canais ≈ 1,18 s); `M1` ≈ 1,96 ms/canal.
 - [ ] Revisar `timerinterval` (comando `M<n>`): 30 ms por ponto → ~12 s por
       varredura (0,08 Hz), incompatível com `number_of_sweeps_per_second=2`.
-      `M1` é instável neste firmware (P2 alterna Stop/Start); `M2`/`M5`
-      funcionam.
+      Medido: `M2` ≈ 2,95 ms/canal, `M1` ≈ 1,96 ms/canal — o máximo real com
+      400 canais é ~1,28 Hz, então 2 Hz não é atingível neste firmware.
 - [ ] Faixa calibrada 1300–1715 MHz — requer instrumentação de RF; registrar
       como evidência de bancada.
 

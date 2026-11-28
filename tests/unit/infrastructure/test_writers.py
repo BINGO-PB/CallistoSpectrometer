@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from callisto.models import Config
@@ -30,6 +32,25 @@ def _make_engine(tmp_path):
         logger=logger,
     )
     return engine, cfg, logs
+
+
+def test_fits_header_avoids_hierarch_cards(tmp_path) -> None:
+    """``titlecomment`` deve ir para CONTENT (<=8 caracteres)."""
+
+    fits = pytest.importorskip("astropy.io.fits")
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.titlecomment = "comentario de bancada com mais de oito caracteres"
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+
+    path = Path(engine._fits_current_path)
+    assert path.is_file()
+    with fits.open(path) as hdul:
+        header = hdul[0].header
+        keys = [card.keyword for card in header.cards]
+        assert header["CONTENT"].startswith("comentario de bancada")
+    assert "HIERARCH" not in keys
+    assert all(len(key) <= 8 for key in keys), keys
 
 
 def test_normalized_output_format() -> None:

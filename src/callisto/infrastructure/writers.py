@@ -211,10 +211,13 @@ class DataWriterEngine:
                 hdr["OBS_ALT"] = float(self._config.height)
         except Exception:  # pragma: no cover - defensive
             pass
-        for key in ("origin", "titlecomment"):
+        for key, hdr_key in (("origin", "ORIGIN"), ("titlecomment", "CONTENT")):
             val = getattr(self._config, key, "")
             if val:
-                hdr[key.upper()] = str(val)
+                # ``CONTENT`` (7 caracteres) já existe no template FITS; usar
+                # ``TITLECOMMENT`` geraria um card HIERARCH e um aviso do
+                # astropy (nomes de keyword são limitados a 8 caracteres).
+                hdr[hdr_key] = str(val)
 
         # Frequency file and AGC level names consistent with template.
         if getattr(self._config, "frqfile", ""):

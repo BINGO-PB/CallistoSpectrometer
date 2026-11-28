@@ -165,11 +165,37 @@ Comportamento observado: média estável em ~208 (níveis 8-bit) e queda para
 (`183.7`–`205.3`) — consistente com mudança de sinal/terminação durante o
 ensaio.
 
-Dívida encontrada: o writer grava `TITLECOMMENT` (12 caracteres), o que gera
-um card `HIERARCH` e `VerifyWarning` do astropy. Registrado no `TODO.md`.
+Dívida encontrada e **corrigida** na sequência: o writer gravava `TITLECOMMENT`
+(12 caracteres), gerando um card `HIERARCH` e `VerifyWarning` do astropy. Agora
+`titlecomment` vai para `CONTENT` (7 caracteres, já presente no template) e há
+teste de regressão garantindo keywords ≤ 8 caracteres.
 
 Evidências: `rescue/evidence/20261128T230414Z-acq-long/` (sweeps, meta,
 analysis.json, SVGs, `data_fits/`, `data_hdf5/`, `writer_summary.json`).
+
+### 2.11 Tempo de sweep: overview × frq00400
+
+Medições com `scripts/hw_acquire.py` (o `meta.json` passou a registrar a
+duração de cada varredura):
+
+| Ensaio | Canais | `M` | 1ª varredura | Tempo/varredura | Taxa | ms/canal |
+|--------|-------:|----:|-------------:|----------------:|-----:|---------:|
+| Overview (45–865 MHz) | 13120 | 2 | 38,51 s | **38,64 s** | 0,026 Hz | 2,95 |
+| `frq00400` | 400 | 2 | 1,13 s | **1,184 s** | 0,845 Hz | 2,96 |
+| `frq00400` | 400 | 1 | — | **0,784 s** | 1,276 Hz | 1,96 |
+
+Conclusões:
+
+- O custo é linear no número de canais: `M2` ≈ 2,95 ms/canal (≈ 0,95 ms de
+  overhead sobre o delay de 2 ms); `M1` ≈ 1,96 ms/canal.
+- Um overview de banda completa (13120 canais) leva ~39 s; a tabela de 400
+  canais leva ~1,2 s — cerca de 33× mais rápida.
+- `number_of_sweeps_per_second=2` **não é atingível** com 400 canais neste
+  firmware: o mínimo observado é ~1,28 Hz (`M1`), e `M1` falhou em regime
+  contínuo de 10 s (P2 alternando Stop/Start).
+
+Evidências: `rescue/evidence/20261128T234916Z-sweep-timing/` (`ovs/`,
+`frq400/`, `frq400_m1/`).
 
 ---
 

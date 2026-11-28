@@ -117,7 +117,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Aquisição de bancada (stdlib)")
     parser.add_argument("port", help="porta serial, ex. /dev/ttyUSB4")
     parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--plan", required=True, help="plano JSON com F0/L")
+    parser.add_argument("--plan", default=None, help="plano JSON com F0/L")
+    parser.add_argument(
+        "--channels", type=int, default=None, help="L (nº de canais) sem plano"
+    )
     parser.add_argument("--sweeps", type=int, default=5)
     parser.add_argument(
         "--duration", type=float, default=0.0, help="limite em segundos"
@@ -128,13 +131,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", required=True, help="diretório de saída")
     args = parser.parse_args(argv)
 
-    plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
-    channels = plan.get("channels") or []
-    if not channels:
-        print("❌ plano vazio", file=sys.stderr)
-        return 1
-    n_channels = len(channels)
-    f0 = float(args.f0) if args.f0 is not None else float(channels[0]["tuner_mhz"])
+    if args.plan:
+        plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+        channels = plan.get("channels") or []
+        if not channels:
+            print("❌ plano vazio", file=sys.stderr)
+            return 1
+        n_channels = int(args.channels or len(channels))
+        f0 = float(args.f0) if args.f0 is not None else float(channels[0]["tuner_mhz"])
+    else:
+        if args.f0 is None or args.channels is None:
+            print("❌ use --plan ou (--f0 e --channels)", file=sys.stderr)
+            return 1
+        n_channels = int(args.channels)
+        f0 = float(args.f0)
 
     program = []
     if args.gain > 0:
@@ -147,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     port = SerialPort(args.port, args.baud)
     port.open()
     sweeps: list[bytes] = []
+    completions: list[float] = []
     messages: list[str] = []
     started = datetime.now(timezone.utc)
 
@@ -168,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
         time.sleep(0.05)
         port.write("S1\r")
 
+        stream_start = time.monotonic()
         last_progress = time.time()
         while len(sweeps) < args.sweeps:
             if deadline is not None and time.time() > deadline:
@@ -223,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
                 nibbles.clear()
                 if len(samples) >= n_channels:
                     sweeps.append(bytes(samples))
+                    completions.append(time.monotonic())
                     samples.clear()
                     print(
                         f"   ✔ varredura {len(sweeps)}/{args.sweeps} "
@@ -240,6 +253,12 @@ def main(argv: list[str] | None = None) -> int:
         port.close()
 
     (output / "sweeps.bin").write_bytes(b"".join(sweeps))
+    durations = [
+        round(completions[i] - completions[i - 1], 3)
+        for i in range(1, len(completions))
+    ]
+    first_sweep_s = round(completions[0] - stream_start, 3) if completions else None
+    mean_sweep_s = round(sum(durations) / len(durations), 3) if durations else None
     meta = {
         "created_utc": started.isoformat(timespec="seconds"),
         "port": args.port,
@@ -249,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
         "n_channels": n_channels,
         "sweeps_requested": args.sweeps,
         "sweeps_received": len(sweeps),
+        "first_sweep_s": first_sweep_s,
+        "sweep_durations_s": durations,
+        "mean_sweep_s": mean_sweep_s,
+        "sweep_rate_hz": round(1.0 / mean_sweep_s, 4) if mean_sweep_s else None,
         "messages": messages,
         "stats": [_stats(sweep) for sweep in sweeps],
     }
