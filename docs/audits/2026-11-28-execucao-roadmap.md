@@ -149,6 +149,28 @@ instável neste firmware. Registrado como pendência no `TODO.md`.
 
 Evidências: `rescue/evidence/*-acq3/` e `rescue/evidence/*-acq-cont/`.
 
+### 2.10 Aquisição longa com produtos FITS/HDF5
+
+Aquisição de 60 s (`M2`) no receptor: **49 varreduras × 400 canais**
+(19.600 bytes). Os dados brutos foram convertidos no host de desenvolvimento
+com `scripts/hw_make_products.py`, que usa o `DataWriterEngine` real:
+
+| Produto | Verificação |
+|---------|-------------|
+| FITS | HDUs `DATA00000`/`FREQ00000`/`TIME00000`; `DATA` `(49, 400)` uint8; `INSTRUME=BINGO`; `FREQUENCY_MHZ` 900 → 1292.562 MHz |
+| HDF5 | grupo `DATA00000` com `matrix` `(49, 400)` |
+
+Comportamento observado: média estável em ~208 (níveis 8-bit) e queda para
+~193 nas 3 últimas varreduras, com surgimento de estrutura no espectro
+(`183.7`–`205.3`) — consistente com mudança de sinal/terminação durante o
+ensaio.
+
+Dívida encontrada: o writer grava `TITLECOMMENT` (12 caracteres), o que gera
+um card `HIERARCH` e `VerifyWarning` do astropy. Registrado no `TODO.md`.
+
+Evidências: `rescue/evidence/20261128T230414Z-acq-long/` (sweeps, meta,
+analysis.json, SVGs, `data_fits/`, `data_hdf5/`, `writer_summary.json`).
+
 ---
 
 ## 3. O que ficou pendente

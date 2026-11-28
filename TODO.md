@@ -115,6 +115,11 @@ Marcadores em `tests/hardware/`; ver `tests/hardware/README.md`.
       validada no hardware em 2026-11-28 (`frq00400`, 400 canais).
 - [x] Aquisição de validação em bancada (`scripts/hw_acquire.py`): 3 e 8
       varreduras de 400 canais, `$CRX:Started`/`Stopped` observados.
+- [x] Aquisição longa (60 s, 49 varreduras) com geração de FITS e HDF5 pelo
+      `DataWriterEngine` (`scripts/hw_make_products.py`): `(49, 400)` uint8,
+      eixo 900–1292.562 MHz validado.
+- [ ] Corrigir `TITLECOMMENT` no header FITS (12 caracteres → HIERARCH e
+      `VerifyWarning`): usar `TITLE`/`COMMENT` ou documentar o desvio.
 - [ ] Revisar `timerinterval` (comando `M<n>`): 30 ms por ponto → ~12 s por
       varredura (0,08 Hz), incompatível com `number_of_sweeps_per_second=2`.
       `M1` é instável neste firmware (P2 alterna Stop/Start); `M2`/`M5`

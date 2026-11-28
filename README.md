@@ -141,6 +141,14 @@ python3 scripts/hw_acquire.py /dev/ttyUSB4 --plan plan.json \
     --sweeps 200 --duration 60 --delay 5 --output /tmp/run
 ```
 
+Para transformar essas varreduras em FITS/HDF5 no host de desenvolvimento
+(onde `astropy`/`h5py` estão instalados):
+
+```bash
+PYTHONPATH=src python3 scripts/hw_make_products.py /tmp/run \
+    --frqfile examples/frq00400.cfg --instrument BINGO
+```
+
 > Carregar a EEPROM é uma operação de **escrita**. Pare o daemon, faça backup
 > (`--backup`) e confira o plano antes de usar `--write`.
 
