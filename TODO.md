@@ -113,6 +113,12 @@ Marcadores em `tests/hardware/`; ver `tests/hardware/README.md`.
 - [x] Carregar tabela de frequências na EEPROM (`FEx,db1,db2,cb,bb`) —
       ferramenta `callisto-frequencies` (dry-run + backup + verificação);
       validada no hardware em 2026-11-28 (`frq00400`, 400 canais).
+- [x] Aquisição de validação em bancada (`scripts/hw_acquire.py`): 3 e 8
+      varreduras de 400 canais, `$CRX:Started`/`Stopped` observados.
+- [ ] Revisar `timerinterval` (comando `M<n>`): 30 ms por ponto → ~12 s por
+      varredura (0,08 Hz), incompatível com `number_of_sweeps_per_second=2`.
+      `M1` é instável neste firmware (P2 alterna Stop/Start); `M2`/`M5`
+      funcionam.
 - [ ] Faixa calibrada 1300–1715 MHz — requer instrumentação de RF; registrar
       como evidência de bancada.
 

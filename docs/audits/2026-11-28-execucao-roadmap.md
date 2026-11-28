@@ -129,6 +129,26 @@ Operação executada em **bingo02** (`/dev/ttyUSB4`, FTDI FT232R):
 
 Evidências: `rescue/evidence/20261128T222615Z/` (plano, backup, relatório).
 
+### 2.9 Aquisição de validação (hardware real)
+
+`scripts/hw_acquire.py` (somente stdlib) reproduz o programa do daemon e o
+parser do fluxo `%4`, gravando `sweeps.bin` (uint8, `n_channels` por varredura)
+e `meta.json`.
+
+| Ensaio | Resultado |
+|--------|-----------|
+| 3 varreduras, `M30` | 1200 bytes; `$CRX:Started` e `Stopped` |
+| 20 s contínuo, `M5` | 8 varreduras × 400 canais; médias estáveis |
+| `M2` (8 s) | 5 varreduras |
+| `M1` (10 s) | **0 varreduras**; P2 alternando Stop/Start |
+
+Descoberta: `M<n>` é o atraso **por ponto** em ms. Com 400 canais, `M30`
+leva ~12 s por varredura (0,08 Hz), incompatível com
+`number_of_sweeps_per_second=2` do arquivo. `M2`–`M5` funcionam; `M1` é
+instável neste firmware. Registrado como pendência no `TODO.md`.
+
+Evidências: `rescue/evidence/*-acq3/` e `rescue/evidence/*-acq-cont/`.
+
 ---
 
 ## 3. O que ficou pendente

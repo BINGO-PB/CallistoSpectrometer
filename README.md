@@ -133,6 +133,14 @@ ser informados com `--band-bytes high=198,4`.
 Em um host de bancada sem as dependências do pacote, gere o plano com
 `--report` e aplique com `scripts/hw_apply_plan.py` (somente stdlib).
 
+Para uma aquisição de bancada sem instalar o pacote (handshake, programa
+`T0/M/F0/L/%4`, `P2` contínuo e gravação de varreduras em bytes + JSON):
+
+```bash
+python3 scripts/hw_acquire.py /dev/ttyUSB4 --plan plan.json \
+    --sweeps 200 --duration 60 --delay 5 --output /tmp/run
+```
+
 > Carregar a EEPROM é uma operação de **escrita**. Pare o daemon, faça backup
 > (`--backup`) e confira o plano antes de usar `--write`.
 
