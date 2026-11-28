@@ -36,8 +36,8 @@ callisto/
 │   ├── time_utils.py          # helpers UTC
 │   ├── calibration_cli.py     # entrypoint `callisto-calibration`
 │   ├── domain/                # modelos Pydantic
-│   ├── application/           # casos de uso
-│   ├── infrastructure/        # adaptadores + portas
+│   ├── application/           # casos de uso (+ verify.py)
+│   ├── infrastructure/        # adaptadores + portas + resources/*.json
 │   ├── api/                   # futuro HTTP/REST
 │   └── <módulo>.py            # fachadas de compatibilidade (ver abaixo)
 ├── tests/
@@ -140,6 +140,15 @@ vigente e dorme até a próxima.
 
 O hardware, os procedimentos de bancada e a recuperação de firmware **não** são
 versionados: ficam em `rescue/` (ver `rescue/README.md`).
+
+## Verificações de configuração e hardware
+
+- `callisto --verify-config` — reusa a validação de `test-config` e também
+  confere `mmode`/`focuscode` contra as tabelas de
+  `infrastructure/resources/`.
+- `callisto --verify-hw` — `application/verify.py` abre a serial, envia a
+  sequência de reset/identificação e reporta a versão do firmware. O backend é
+  injetado, então o fluxo é testável sem hardware.
 
 ## Princípios de código
 

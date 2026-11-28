@@ -1,0 +1,55 @@
+{
+  "frequency_programming": {
+    "F0x": {"syntax": "F0x", "description": "Set main tuner (0) with frequency x"},
+    "FEadr": {"syntax": "FEadr,db1,db2,cb,bb", "description": "Store frequency entry in EEPROM"},
+    "FRx": {"syntax": "FRx", "description": "Read frequency number x and code"},
+    "FLx": {"syntax": "FLx", "description": "Set low band barrier of the tuner"},
+    "FMx": {"syntax": "FMx", "description": "Set mid band barrier of the tuner"},
+    "FHx": {"syntax": "FHx", "description": "Set high band barrier of the tuner"},
+    "Mx": {"syntax": "Mx", "description": "Measuring delay"},
+    "GSx": {"syntax": "GSx", "description": "Repeat frequency using internal clock (asynchronous mode)"},
+    "GAx": {"syntax": "GAx", "description": "Repeat frequency using external clock (synchronous mode)"},
+    "Lx": {"syntax": "Lx", "description": "Sweep length or number of channels"}
+  },
+  "measurement": {
+    "GD": {"syntax": "GD", "description": "Stop data transfer of state machine"},
+    "GE": {"syntax": "GE", "description": "Start data transfer of state machine"},
+    "Oxxx": {"syntax": "Oxxx", "description": "Tuner gain (PWM voltage), 0...255"},
+    "P0": {"syntax": "P0", "description": "Stop continuous recording at the end of actual sweep"},
+    "P1": {"syntax": "P1", "description": "Start continuous recording with beginning of next sweep"},
+    "P2": {"syntax": "P2", "description": "Process single sweep real data from F1 to F2"},
+    "+": {"syntax": "+", "description": "Next step in actual frequency program (+62.5 kHz)"},
+    "-": {"syntax": "-", "description": "One step back in actual frequency program (-62.5 kHz)"},
+    "T0": {"syntax": "T0", "description": "Trigger via software"},
+    "T1": {"syntax": "T1", "description": "Trigger via local timer"},
+    "T2": {"syntax": "T2", "description": "Trigger via external event (GPS/atomic clock/DCF77)"},
+    "S1": {"syntax": "S1", "description": "Start measuring process"},
+    "S0": {"syntax": "S0", "description": "Stop measuring process"}
+  },
+  "housekeeping": {
+    "C0": {"syntax": "C0", "description": "Charge pump off (low phase noise)"},
+    "C1": {"syntax": "C1", "description": "Charge pump on (fast frequency change)"},
+    "U2": {"syntax": "U2", "description": "Measure AGC voltage"},
+    "U3": {"syntax": "U3", "description": "Spare"},
+    "U4": {"syntax": "U4", "description": "Measure emitter voltage"},
+    "U5": {"syntax": "U5", "description": "Spare"},
+    "U6": {"syntax": "U6", "description": "Measure input voltage"},
+    "U7": {"syntax": "U7", "description": "Spare"}
+  },
+  "general": {
+    "D0": {"syntax": "D0", "description": "Debugging off"},
+    "D1": {"syntax": "D1", "description": "Debugging on"},
+    "?": {"syntax": "?", "description": "Get status dump"},
+    "Rx": {"syntax": "Rx", "description": "Read port x (A-D)"},
+    "Ax": {"syntax": "Ax", "description": "Read ADC channel x (0-7)"},
+    "Sxy": {"syntax": "Sxy", "description": "Set bit y of port x to 1"},
+    "Cxy": {"syntax": "Cxy", "description": "Clear bit y of port x"},
+    "fsxy": {"syntax": "fsxy", "description": "Set focus code (RF path)"},
+    "%0": {"syntax": "%0", "description": "Data format: decimal 10 bit"},
+    "%1": {"syntax": "%1", "description": "Data format: decimal 8 bit"},
+    "%2": {"syntax": "%2", "description": "Data format: decimal milli volt"},
+    "%3": {"syntax": "%3", "description": "Data format: HEX 8 bit with CR between elements"},
+    "%4": {"syntax": "%4", "description": "Data format: HEX 8 bit without separator (default)"},
+    "%5": {"syntax": "%5", "description": "Data format: frequency + decimal 8 bit"}
+  }
+}

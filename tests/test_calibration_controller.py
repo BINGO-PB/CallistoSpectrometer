@@ -133,7 +133,7 @@ class TestCalibrationController:
             ".",
         ]
 
-        result = controller.get_version()
+        controller.get_version()
 
         # Should have sent version command
         mock_callbacks["write"].assert_called_once_with("-v\n")

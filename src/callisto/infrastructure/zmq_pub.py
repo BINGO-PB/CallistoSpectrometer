@@ -36,9 +36,9 @@ class ZmqPublisher:
         self._topic = (topic or "callisto").encode("ascii", errors="ignore")
         self._hwm = int(hwm)
 
-        self._zmq = None
-        self._ctx = None
-        self._sock = None
+        self._zmq: Any = None
+        self._ctx: Any = None
+        self._sock: Any = None
         self._last_error: str | None = None
 
     @property

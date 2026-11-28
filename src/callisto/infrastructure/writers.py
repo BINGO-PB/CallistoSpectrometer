@@ -19,7 +19,6 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain import Config, OVSItem
-from .ports import DataWriterPort
 
 
 class DataWriterEngine:
@@ -30,15 +29,15 @@ class DataWriterEngine:
         config: Config,
         get_channel_frequencies: Callable[[], list[float]],
         utc_iso_from_us: Callable[[int], str],
-        logger: Callable[[int, str, object | None], None],
+        logger: Callable[..., None],
     ) -> None:
         self._config = config
         self._get_channel_frequencies = get_channel_frequencies
         self._utc_iso_from_us = utc_iso_from_us
         self._logger = logger
 
-        self._astropy_fits = None
-        self._h5py = None
+        self._astropy_fits: Any = None
+        self._h5py: Any = None
 
         self._fits_current_path: str | None = None
         self._fits_current_start = 0
@@ -52,7 +51,7 @@ class DataWriterEngine:
         self._fits_header_template: dict[str, Any] | None = None
         self._hdf5_attrs_template: dict[str, Any] | None = None
 
-        self._zmq_pub: DataWriterPort | None = None
+        self._zmq_pub: Any = None
         self._zmq_enabled = False
         self._zmq_setup()
 
@@ -153,7 +152,7 @@ class DataWriterEngine:
         last_error: Exception | None = None
         for path in self._docs_candidates(filename):
             try:
-                with open(path, "r", encoding="utf-8") as fh:
+                with open(path, encoding="utf-8") as fh:
                     return json.load(fh)
             except Exception as exc:  # pragma: no cover - depends on FS
                 last_error = exc
@@ -319,6 +318,9 @@ class DataWriterEngine:
         end_ts_us = int(timestamps_us[-1]) if timestamps_us.size else int(ts_us)
 
         path = self._fits_current_path
+        if path is None:  # pragma: no cover - defensive
+            self._logger(0, "No FITS path available; dropping buffer", None)
+            return
         extname = f"DATA{self._fits_seq:05d}"
         freq_ext = f"FREQ{self._fits_seq:05d}"
         time_ext = f"TIME{self._fits_seq:05d}"
@@ -457,6 +459,9 @@ class DataWriterEngine:
         attrs = self._hdf5_prepare_overview_attrs(ts_us)
 
         path = self._ovs_hdf5_current_path
+        if path is None:  # pragma: no cover - defensive
+            self._logger(0, "No HDF5 overview path available; dropping point", None)
+            return
         dset_name = f"OVERVIEW{self._ovs_hdf5_seq:05d}"
         self._ovs_hdf5_seq += 1
 

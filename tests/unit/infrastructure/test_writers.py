@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+
 from callisto.models import Config
 from callisto.writers import DataWriterEngine
 

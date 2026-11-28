@@ -6,6 +6,7 @@ Registros de auditoria técnica do repositório, em ordem cronológica inversa.
 :maxdepth: 1
 
 2026-11-28-auditoria-inicial
+2026-11-28-execucao-roadmap
 ```
 
 ## Como usar

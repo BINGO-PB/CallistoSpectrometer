@@ -16,9 +16,9 @@ Last modified: 2026-11-27
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterable
 
 _PAIR_RE = re.compile(r"^\[(?P<key>[^\]]+)\]\s*=\s*(?P<value>.*)$")
 
@@ -97,7 +97,7 @@ def load_frequencies(path: str) -> list[float]:
     path_obj = Path(path)
     if not path_obj.is_file():
         return []
-    with open(path_obj, "r", encoding="utf-8") as f:
+    with open(path_obj, encoding="utf-8") as f:
         return load_frequencies_from_lines(f.readlines())
 
 
@@ -196,7 +196,7 @@ def load_frequency_program(path: str) -> FrequencyProgram:
     path_obj = Path(path)
     if not path_obj.is_file():
         return FrequencyProgram()
-    with open(path_obj, "r", encoding="utf-8") as f:
+    with open(path_obj, encoding="utf-8") as f:
         return load_frequency_program_from_lines(f.readlines())
 
 

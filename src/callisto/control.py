@@ -13,7 +13,7 @@ Last modified: 2026-02-24
 
 from __future__ import annotations
 
-from typing import Callable, Optional
+from collections.abc import Callable
 
 from .application import control as _app_control
 
@@ -25,7 +25,7 @@ def process_client_command(
     on_overview_once: Callable[[], None],
     on_overview_continuous: Callable[[], bool],
     on_overview_off: Callable[[], None],
-) -> Optional[str]:
+) -> str | None:
     """Delegate to :func:`callisto.application.control.process_client_command`."""
 
     return _app_control.process_client_command(

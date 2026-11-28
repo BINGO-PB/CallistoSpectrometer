@@ -16,8 +16,8 @@ import importlib
 import queue
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 
 class _AsyncSerialProtocol(asyncio.Protocol):
@@ -49,7 +49,7 @@ class _AsyncSerialProtocol(asyncio.Protocol):
 class AsyncSerialBackend:
     """Manage a serial connection in a dedicated asyncio loop."""
 
-    def __init__(self, logger: Callable[[int, str, object | None], None]):
+    def __init__(self, logger: Callable[..., None]):
         self._logger = logger
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None

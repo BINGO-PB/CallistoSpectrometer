@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import callisto.runtime as runtime
-
 from callisto import cli
 
 

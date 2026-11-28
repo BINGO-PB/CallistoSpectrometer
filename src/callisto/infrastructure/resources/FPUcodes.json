@@ -1,0 +1,19 @@
+{
+  "63": "Left circular polarization, LHCP",
+  "62": "Right circular polarization, RHCP",
+  "61": "Spare",
+  "60": "Spare",
+  "59": "Linear polarization, dipoles oriented horizontally (most common situation)",
+  "58": "Linear polarization, dipoles oriented vertically",
+  "57": "Linear polarization, dipoles oriented north/south",
+  "56": "Linear polarization, dipoles oriented east/west",
+  "55-54": "Linear polarization rotating with hour angle on a polar mount (e.g. Siberia)",
+  "53-40": "Spare",
+  "39": "Hot noise source 20...30 dB ENR",
+  "38": "Warm noise source 10...20 dB ENR",
+  "37": "Cold noise source (50 ohm resistor) at ambient temperature",
+  "36-30": "Rather cold noise source at temperatures of a Peltier element down to about 200 K",
+  "29-20": "Very cold noise source at temperatures of liquid gases (nitrogen, helium etc.) < 77 K",
+  "19-10": "Spare",
+  "09-00": "Special configurations, e.g. frequency range"
+}

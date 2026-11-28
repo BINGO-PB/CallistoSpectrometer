@@ -1,0 +1,116 @@
+# Execução do roadmap — 2026-11-28
+
+**Escopo:** primeira rodada de execução do roadmap descrito em `TODO.md`,
+logo após a [auditoria inicial](2026-11-28-auditoria-inicial.md).
+
+**Método:** implementação incremental com validação a cada passo
+(`ruff check`, `mypy`, `pytest`).
+
+---
+
+## 1. Resultado
+
+| Indicador | Antes | Depois |
+|-----------|------:|-------:|
+| Testes unitários | 90 | **104** |
+| Testes de hardware (coletados, skip por padrão) | 0 | **8** |
+| Cobertura (linha) | 51% | **55%** |
+| `ruff check` | não configurado | **0 erros** |
+| `mypy` | 27 erros | **0 erros** (30 arquivos) |
+| Lockfile | ausente | `uv.lock` (42 pacotes resolvidos) |
+
+---
+
+## 2. Entregas
+
+### 2.1 Documentação sanitizada
+
+- `TODO.md` deixou de ser um dump de protocolo (359 linhas) e virou backlog com
+  checkboxes, IDs de dívida e registro de decisões.
+- A especificação (*measurement modes*, códigos de foco da FPU, comandos
+  seriais) foi para `docs/protocol_reference.md`, com a fonte original
+  (README do e-Callisto para Unix) citada.
+- `docs/index.md` e `docs/architecture.md` atualizados.
+
+### 2.2 Qualidade no CI
+
+- `pyproject.toml`:
+  - `[dependency-groups]` (PEP 735) para `uv sync`;
+  - extras `test` (com `pytest-cov`) e `dev` (com `ruff` e `mypy`);
+  - `[tool.ruff]` (`E4,E7,E9,F,I,UP,B`), `[tool.mypy]`, `[tool.coverage.*]`;
+  - `markers = ["hardware"]` e `addopts = "-ra -m 'not hardware'"`.
+- `.github/workflows/ci.yml`: job `lint` (ruff + mypy) e job `test`
+  (3.10–3.13) com cobertura e artefato `coverage.xml`.
+
+### 2.3 Correções de tipo encontradas pelo mypy
+
+- Callbacks de log anotados como `Callable[[int, str, object | None], None]`
+  mas chamados com `*args` (formatação `%`) → `Callable[..., None]` em
+  `calibration_controller.py`, `serial_backend.py` e `writers.py`.
+- Módulos opcionais (`astropy`, `h5py`, `zmq`) atribuídos a atributos inferidos
+  como `None` → anotados como `Any`.
+- `writers.py`: `path` podia ser `None` antes de `os.path.exists`; guardas
+  adicionadas (FITS e overview HDF5).
+- `cli.py`: variável `socket` sombreava o módulo; `schedule_path` redefinido;
+  caminho sem `return`.
+
+### 2.4 Diagnósticos
+
+- `callisto --verify-config` — atalho para a validação de configuração, agora
+  também conferindo `mmode` e `focuscode` contra as tabelas de protocolo.
+- `callisto --verify-hw` — novo `application/verify.py`:
+  - `probe_hardware()` injeta o backend serial e devolve `HardwareReport`
+    (porta aberta, identificado, firmware, transcrição, erro);
+  - comandos usados são apenas de leitura/parada (`D0\rGD\rS0\r`, `S0\r`,
+    `D1\r?\r`);
+  - `verify_hardware()` imprime o resultado e devolve código POSIX.
+- 7 testes novos em `tests/unit/application/test_verify.py` e
+  `tests/unit/test_cli_verify.py`.
+
+### 2.5 Rotina de testes de hardware
+
+`tests/hardware/` (marcador `hardware`, fora do CI):
+
+| Arquivo | Cobre |
+|---------|-------|
+| `test_hw_receiver.py` | handshake, `D1`+`?`, programa `%4`, single sweep `P2`, contínuo + `S0` |
+| `test_hw_files.py` | FITS/HDF5 em aquisição de `CALLISTO_HW_DURATION` (padrão 300 s), overview de todos os canais |
+| `test_hw_zmq.py` | publicação ZeroMQ |
+
+Configuração por variáveis (`CALLISTO_HW_PORT`, `_BAUD`, `_FRQ`, `_DURATION`,
+`_FILETIME`) e instruções em `tests/hardware/README.md`.
+Escritas na EEPROM (`FEx,y,z`) e a faixa 1300–1715 MHz ficam fora do
+automatizado (exigem procedimento/instrumentação).
+
+### 2.6 Recursos de protocolo
+
+`src/callisto/infrastructure/resources/`:
+
+- `CALLISTOmodrd.json` — 10 *measurement modes*;
+- `FPUcodes.json` — códigos de foco (incluindo faixas descendentes, ex. `55-54`);
+- `CALLISTOserialcmds.json` — comandos por categoria;
+- `__init__.py` com loader memoizado e validadores
+  (`is_valid_measurement_mode`, `is_valid_focus_code`);
+- empacotados via `[tool.setuptools.package-data]`;
+- 4 testes em `tests/unit/infrastructure/test_resources.py`.
+
+### 2.7 uv
+
+- `[dependency-groups]` + `uv.lock` (42 pacotes) para `uv sync` reprodutível.
+- O `pyproject.toml` continua compatível com `pip install -e .`.
+
+---
+
+## 3. O que ficou pendente
+
+| Item | Motivo |
+|------|--------|
+| Fonte única de versão (1.0.0 vs 1.2.0) | decisão de empacotamento (versão dinâmica vs alinhamento manual) |
+| Reestruturação de `domain/`, `infrastructure/config|logger|servers`, `application/*controller` | refactor de risco; deve ir em PRs pequenos |
+| `settings.toml` | depende da decisão sobre `callisto.cfg` |
+| Comando TCP `get` | exige definir o formato de dados no protocolo |
+| Integração da CalU ao runtime (`calport`) | decisão de produto |
+| Cobertura de `runtime.py` (42%) e `writers.py` (32%) | requer backend falso e arquivos temporários |
+| EEPROM e faixa 1300–1715 MHz | procedimento de hardware aprovado |
+
+O `TODO.md` lista cada pendência com checkbox.

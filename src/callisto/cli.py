@@ -16,6 +16,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from .application.config_loader import load_config, load_schedule_file
+from .application.verify import verify_hardware
+from .infrastructure import resources
 from .runtime import main as _main
 
 
@@ -205,15 +207,28 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
             import zmq
 
             context = zmq.Context()
-            socket = context.socket(zmq.PUB)
-            socket.bind(f"tcp://127.0.0.1:{zmq_port}")
-            socket.close()
+            sock = context.socket(zmq.PUB)
+            sock.bind(f"tcp://127.0.0.1:{zmq_port}")
+            sock.close()
             context.term()
             print(f"✅ ZMQ port available: {zmq_port}")
         except Exception as e:
             warnings.append(f"⚠️  ZMQ port {zmq_port} may not be available: {e}")
     else:
         print("ℹ️  ZMQ streaming disabled (zmqport not configured)")
+
+    # 6. Validate protocol codes (measurement mode and FPU focus code)
+    if not resources.is_valid_measurement_mode(int(cfg.mmode)):
+        errors.append(f"❌ Unknown measurement mode (mmode={cfg.mmode})")
+    else:
+        print(f"✅ Measurement mode {cfg.mmode} recognised")
+
+    if not resources.is_valid_focus_code(int(cfg.focuscode)):
+        warnings.append(
+            f"⚠️  Focus code {cfg.focuscode} outside the documented table"
+        )
+    else:
+        print(f"✅ Focus code {cfg.focuscode} recognised")
 
     # Summary
     print("\n📊 Validation Summary:")
@@ -243,6 +258,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         metavar="PATH",
         default="callisto.cfg",
         help="Path to callisto.cfg configuration file (default: ./callisto.cfg)",
+    )
+    parser.add_argument(
+        "--verify-config",
+        action="store_true",
+        help="Validate configuration files and paths, then exit",
+    )
+    parser.add_argument(
+        "--verify-hw",
+        action="store_true",
+        help="Open the serial port, handshake with the receiver and exit",
     )
 
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
@@ -282,6 +307,21 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     config_path = Path(args.config).resolve()
 
+    # Standalone diagnostics (``callisto --verify-config`` / ``--verify-hw``).
+    if args.verify_config:
+        schedule_path = getattr(args, "schedule", None) or str(
+            config_path.parent / "scheduler.cfg"
+        )
+        return _test_config(str(config_path), schedule_path)
+
+    if args.verify_hw:
+        try:
+            cfg = load_config(str(config_path))
+        except Exception as exc:
+            print(f"❌ Failed to parse configuration: {exc}")
+            return 1
+        return verify_hardware(cfg)
+
     # Handle subcommands
     if args.command == "test-config":
         schedule_path = args.schedule
@@ -296,10 +336,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         # main loop, which reads its own config files from the CWD.
         _cfg = load_config(str(config_path))
 
-        schedule_path: str | None = getattr(args, "schedule", None)
-        if schedule_path is None:
-            schedule_path = str(config_path.parent / "scheduler.cfg")
-        _schedule_entries = load_schedule_file(schedule_path)
+        sched_path: str | None = getattr(args, "schedule", None)
+        if sched_path is None:
+            sched_path = str(config_path.parent / "scheduler.cfg")
+        _schedule_entries = load_schedule_file(sched_path)
 
         # Ensure the legacy runtime sees the chosen config directory as CWD,
         # preserving behaviour of the original e-Callisto daemon.
@@ -325,3 +365,5 @@ def main(argv: Sequence[str] | None = None) -> int:
             os.chdir(old_cwd)
 
         return int(result) if result is not None else 0
+
+    return 0

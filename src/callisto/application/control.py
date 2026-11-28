@@ -12,7 +12,7 @@ Last modified: 2026-02-24
 
 from __future__ import annotations
 
-from typing import Callable, Optional
+from collections.abc import Callable
 
 
 def process_client_command(
@@ -22,7 +22,7 @@ def process_client_command(
     on_overview_once: Callable[[], None],
     on_overview_continuous: Callable[[], bool],
     on_overview_off: Callable[[], None],
-) -> Optional[str]:
+) -> str | None:
     """Process a textual command and return the protocol response.
 
     Returns

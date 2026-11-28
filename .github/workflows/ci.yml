@@ -9,6 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  lint:
+    name: ruff + mypy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalar ferramentas
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Ruff
+        run: ruff check src tests
+
+      - name: Mypy
+        run: mypy
+
   test:
     name: pytest (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -32,5 +54,14 @@ jobs:
       - name: Verificar import do pacote
         run: python -c "import callisto; print(callisto.__version__)"
 
-      - name: Executar testes
-        run: python -m pytest -q
+      - name: Executar testes com cobertura
+        run: |
+          python -m pytest -q \
+            --cov --cov-report=term-missing --cov-report=xml
+
+      - name: Publicar relatório de cobertura
+        if: matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml

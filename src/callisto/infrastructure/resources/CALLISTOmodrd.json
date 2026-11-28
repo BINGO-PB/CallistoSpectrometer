@@ -1,0 +1,12 @@
+{
+  "0": "Stop actual mode, go to idle. No data will be stored. Scheduler waits for another entry to be applied to Callisto",
+  "1": "Spare code",
+  "2": "Calibration mode. Save measured data to local disc, calibrated in SFU. Storage is compressed as 45*log(S+10). Calibration parameter file needed!",
+  "3": "Continuous recording or steady mode. Sampled data are stored without calibration on local disc in raw format (digits) 8 bit resolution. This, according to configuration - and frequency - file.",
+  "4": "Spare code",
+  "5": "Spare code",
+  "6": "Spare code",
+  "7": "Terminate application program, go back to operating system (dangerous, therefore disabled within e-Callisto)",
+  "8": "Automatic spectral overview OV for periodic radio monitoring (CRAF)",
+  "9": "Spare code"
+}

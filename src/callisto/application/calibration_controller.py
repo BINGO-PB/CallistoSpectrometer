@@ -68,15 +68,15 @@ class CalibrationController:
     read_callback : Callable[[float], str | None]
         Function to read data from the serial port. Typically the
         AsyncSerialBackend.read_char method.
-    logger : Callable[[int, str, object | None], None]
-        Logging callback with signature (level, msg, extra).
+    logger : Callable[..., None]
+        Logging callback with signature (level, msg, *args).
     """
 
     def __init__(
         self,
         write_callback: Callable[[str], None],
         read_callback: Callable[[float], str | None],
-        logger: Callable[[int, str, object | None], None],
+        logger: Callable[..., None],
     ) -> None:
         self._write = write_callback
         self._read = read_callback
@@ -319,14 +319,14 @@ class CalibrationSequence:
     ----------
     controller : CalibrationController
         The calibration unit controller.
-    logger : Callable[[int, str, object | None], None]
+    logger : Callable[..., None]
         Logging callback.
     """
 
     def __init__(
         self,
         controller: CalibrationController,
-        logger: Callable[[int, str, object | None], None],
+        logger: Callable[..., None],
     ) -> None:
         self._controller = controller
         self._logger = logger

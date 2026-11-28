@@ -15,7 +15,8 @@ opcional via ZeroMQ para pipelines de análise (BINGO / KUNLUN).
 - Stream ZeroMQ PUB opcional de espectros para consumidores em tempo real.
 - Agendador compatível com arquivos `scheduler.cfg` legados.
 - Configuração por arquivos INI (`callisto.cfg`).
-- CLI de validação de configuração (`callisto test-config`).
+- Diagnósticos de configuração e de hardware (`callisto --verify-config`,
+  `callisto --verify-hw`).
 - Controle da unidade de calibração (CalU) via `callisto-calibration`.
 
 ## Instalação
@@ -114,7 +115,8 @@ O controle da CalU (`CtrlRelais_V1.ino`, D25 serial 9600 8N1) é feito por
 - `src/callisto/application/` — carregamento de configuração, frequências,
   protocolo do socket de controle e controlador da CalU.
 - `src/callisto/infrastructure/` — portas (`Protocol`) e adaptadores: serial
-  assíncrono e síncrono, escritores FITS/HDF5, ZeroMQ.
+  assíncrono e síncrono, escritores FITS/HDF5, ZeroMQ e recursos de protocolo
+  (`resources/*.json`).
 - `src/callisto/runtime.py` — runtime do daemon puro-Python e compatibilidade
   com o daemon C legado (`ecallisto`).
 - `src/callisto/cli.py` — entrypoint de linha de comando.
@@ -128,14 +130,46 @@ Detalhes em `docs/architecture.md`.
 ## Desenvolvimento
 
 ```bash
+# com uv (usa uv.lock e o grupo dev)
+uv sync
+uv run pytest -q
+uv run ruff check src tests
+uv run mypy
+```
+
+Sem uv, em um ambiente virtual:
+
+```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -e ".[test]"
-python -m pytest -q
+pip install -e ".[dev]"
+python -m pytest -q --cov
+ruff check src tests
+mypy
 ```
 
 A suíte roda direto do checkout (o `pyproject.toml` adiciona `src` ao
-`sys.path`). O CI (`.github/workflows/ci.yml`) executa os testes em Python
-3.10–3.13.
+`sys.path`). O CI (`.github/workflows/ci.yml`) roda `ruff`, `mypy` e os testes
+em Python 3.10–3.13, publicando o relatório de cobertura.
+
+### Diagnósticos
+
+```bash
+callisto --config ~/callisto-run/callisto.cfg --verify-config
+callisto --config ~/callisto-run/callisto.cfg --verify-hw
+```
+
+`--verify-hw` abre a porta serial e faz o handshake de identificação; pare o
+daemon antes. Deve ser rodado com o receptor conectado.
+
+### Testes de hardware
+
+Os testes de bancada ficam em `tests/hardware/` e são excluídos por padrão:
+
+```bash
+CALLISTO_HW_PORT=/dev/serial/by-id/usb-... pytest -m hardware -v
+```
+
+Ver `tests/hardware/README.md`.
 
 ## Material não versionado
 

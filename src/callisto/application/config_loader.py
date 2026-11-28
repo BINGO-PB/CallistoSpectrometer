@@ -155,7 +155,7 @@ def load_config(
 
     path_obj = Path(path)
     if path_obj.is_file():
-        with open(path_obj, "r", encoding="utf-8") as f:
+        with open(path_obj, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#") or line.startswith("//"):
@@ -261,5 +261,5 @@ def load_schedule_file(path: str) -> list[ScheduleEntry]:
 
     if not os.path.isfile(path):
         return []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         return load_schedule(f.readlines())

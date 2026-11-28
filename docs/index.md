@@ -17,6 +17,7 @@ hexagonais.
 
 architecture
 configurations
+protocol_reference
 ```
 
 ```{toctree}
