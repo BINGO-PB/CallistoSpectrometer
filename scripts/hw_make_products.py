@@ -79,9 +79,7 @@ def _validate(fits_path: Path, h5_path: Path) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Gera FITS/HDF5 de uma bancada")
     parser.add_argument("run", help="diretório com sweeps.bin e meta.json")
-    parser.add_argument(
-        "--frqfile", default=str(_REPO_ROOT / "examples/frq00400.cfg")
-    )
+    parser.add_argument("--frqfile", default=str(_REPO_ROOT / "examples/frq00400.cfg"))
     parser.add_argument("--instrument", default="BINGO")
     parser.add_argument("--samplerate", type=int, default=1)
     parser.add_argument("--formats", default="fits,hdf5")

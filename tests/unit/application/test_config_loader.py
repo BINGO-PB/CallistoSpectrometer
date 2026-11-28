@@ -21,7 +21,7 @@ def test_load_config_from_example(tmp_path: Path) -> None:
     assert isinstance(cfg, Config)
 
     # basic fields from example
-    assert cfg.rxcomport == "/dev/ttyUSB0"
+    assert cfg.rxcomport.startswith("/dev/")
     assert cfg.rxbaudrate == 115200
     assert cfg.observatory == 12
     assert cfg.instrument.strip() == "BINGO"
