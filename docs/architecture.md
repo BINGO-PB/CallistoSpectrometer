@@ -149,6 +149,9 @@ versionados: ficam em `rescue/` (ver `rescue/README.md`).
 - `callisto --verify-hw` — `application/verify.py` abre a serial, envia a
   sequência de reset/identificação e reporta a versão do firmware. O backend é
   injetado, então o fluxo é testável sem hardware.
+- `callisto-frequencies` — `application/frequency_uploader.py` converte a
+  tabela `frq*.cfg` em comandos `FEx,db1,db2,cb,bb` e grava a EEPROM (dry-run
+  por padrão, com backup e verificação).
 
 ## Princípios de código
 

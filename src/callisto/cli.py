@@ -224,9 +224,7 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
         print(f"✅ Measurement mode {cfg.mmode} recognised")
 
     if not resources.is_valid_focus_code(int(cfg.focuscode)):
-        warnings.append(
-            f"⚠️  Focus code {cfg.focuscode} outside the documented table"
-        )
+        warnings.append(f"⚠️  Focus code {cfg.focuscode} outside the documented table")
     else:
         print(f"✅ Focus code {cfg.focuscode} recognised")
 

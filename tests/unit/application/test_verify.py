@@ -89,7 +89,9 @@ def test_verify_hardware_returns_zero_on_success() -> None:
     lines: list[str] = []
 
     code = verify_hardware(
-        Config(rxcomport="/dev/ttyUSB0"), backend=backend, timeout=0.1,
+        Config(rxcomport="/dev/ttyUSB0"),
+        backend=backend,
+        timeout=0.1,
         output=lines.append,
     )
 
@@ -102,7 +104,9 @@ def test_verify_hardware_returns_one_on_failure() -> None:
     lines: list[str] = []
 
     code = verify_hardware(
-        Config(rxcomport="/dev/ttyUSB0"), backend=backend, timeout=0.1,
+        Config(rxcomport="/dev/ttyUSB0"),
+        backend=backend,
+        timeout=0.1,
         output=lines.append,
     )
 

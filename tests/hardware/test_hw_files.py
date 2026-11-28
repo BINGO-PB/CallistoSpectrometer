@@ -53,7 +53,9 @@ def test_overview_hdf5_covers_all_channels(hw_writer, hw_daemon) -> None:
 
     freqs = hw_daemon._get_channel_frequencies()
     assert freqs, "tabela de frequências vazia"
-    points = [OVSItem(freq=float(freq), value=index) for index, freq in enumerate(freqs)]
+    points = [
+        OVSItem(freq=float(freq), value=index) for index, freq in enumerate(freqs)
+    ]
 
     hw_writer.save_overview_hdf5(points, ts_epoch=int(time.time()))
 

@@ -12,9 +12,9 @@ logo após a [auditoria inicial](2026-11-28-auditoria-inicial.md).
 
 | Indicador | Antes | Depois |
 |-----------|------:|-------:|
-| Testes unitários | 90 | **104** |
+| Testes unitários | 90 | **121** |
 | Testes de hardware (coletados, skip por padrão) | 0 | **8** |
-| Cobertura (linha) | 51% | **55%** |
+| Cobertura (linha) | 51% | **59%** |
 | `ruff check` | não configurado | **0 erros** |
 | `mypy` | 27 erros | **0 erros** (30 arquivos) |
 | Lockfile | ausente | `uv.lock` (42 pacotes resolvidos) |
@@ -99,6 +99,36 @@ automatizado (exigem procedimento/instrumentação).
 - `[dependency-groups]` + `uv.lock` (42 pacotes) para `uv sync` reprodutível.
 - O `pyproject.toml` continua compatível com `pip install -e .`.
 
+### 2.8 Carga da tabela de frequências na EEPROM (hardware real)
+
+Ferramentas novas:
+
+- `application/frequency_uploader.py` — converte `frq*.cfg` em
+  `FEx,db1,db2,cb,bb`:
+  `sintetizador = round((F_tuner + IF2 + LO) / 0,0625)`, `db1 = //256`,
+  `db2 = %256`; `F_tuner = |LO_ext - céu|`; LO interno `25.43 MHz` (>= V1.8) ou
+  `27.0 MHz` (<= V1.7).
+- `callisto-frequencies` (entrypoint) — dry-run por padrão, `--backup`,
+  `--write`, `--verify N`, `--report`.
+- `scripts/hw_apply_plan.py` — runner somente stdlib para hosts de bancada sem
+  as dependências do pacote.
+- 12 testes novos (valores conferidos contra a EEPROM real).
+
+Operação executada em **bingo02** (`/dev/ttyUSB4`, FTDI FT232R):
+
+| Etapa | Resultado |
+|-------|-----------|
+| Firmware | `$CRX:V1.8 / 2012-04-02` |
+| Tabela | `examples/frq00400.cfg` (400 canais, LO externo 1760 MHz, tuner 860→467 MHz, banda alta) |
+| cb/bb observados | `198,4` (todos os canais na banda alta) |
+| Conferência da fórmula | ch1/ch200/ch400 reproduzidos byte a byte |
+| Backup | 400/400 canais salvos antes da escrita |
+| Comparação backup × plano | **0 diferenças** (gravação idempotente) |
+| Gravação | 400/400 comandos com ack `]` |
+| Verificação pós-escrita | 10/10 canais idênticos ao plano |
+
+Evidências: `rescue/evidence/20261128T222615Z/` (plano, backup, relatório).
+
 ---
 
 ## 3. O que ficou pendente
@@ -111,6 +141,6 @@ automatizado (exigem procedimento/instrumentação).
 | Comando TCP `get` | exige definir o formato de dados no protocolo |
 | Integração da CalU ao runtime (`calport`) | decisão de produto |
 | Cobertura de `runtime.py` (42%) e `writers.py` (32%) | requer backend falso e arquivos temporários |
-| EEPROM e faixa 1300–1715 MHz | procedimento de hardware aprovado |
+| Faixa calibrada 1300–1715 MHz | exige instrumentação de RF |
 
 O `TODO.md` lista cada pendência com checkbox.

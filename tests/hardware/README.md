@@ -38,7 +38,9 @@ python -m pytest -m hardware -v tests/hardware
 
 ## Fora do escopo automatizado
 
-- Gravação da tabela de frequências na EEPROM (`FEx,y,z`): operação de escrita,
-  exige procedimento aprovado (ver `rescue/`).
+- Gravação da tabela de frequências na EEPROM (`FEx,db1,db2,cb,bb`): é uma
+  operação de escrita com ferramenta própria (`callisto-frequencies`), que faz
+  dry-run, backup e verificação. Não é executada pelo pytest; ver o README
+  principal.
 - Faixa calibrada 1300–1715 MHz: depende de instrumentação de RF; registrar
   como evidência de bancada, não como teste automatizado.

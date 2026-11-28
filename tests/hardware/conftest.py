@@ -69,7 +69,9 @@ def hw_duration() -> int:
 
 
 @pytest.fixture
-def hw_config(tmp_path: Path, hw_port: str, hw_baudrate: int, hw_frqfile: Path) -> Config:
+def hw_config(
+    tmp_path: Path, hw_port: str, hw_baudrate: int, hw_frqfile: Path
+) -> Config:
     """Configuração apontando para a porta real e diretórios temporários."""
 
     return make_config(tmp_path, hw_port, hw_baudrate, hw_frqfile)

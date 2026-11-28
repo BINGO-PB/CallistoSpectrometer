@@ -126,7 +126,9 @@ def probe_hardware(
     try:
         parts: list[str] = []
         backend.write(RESET_STRING)
-        parts.append(_read_until(backend, min(1.0, max(0.05, timeout / 4)), ID_RESPONSE))
+        parts.append(
+            _read_until(backend, min(1.0, max(0.05, timeout / 4)), ID_RESPONSE)
+        )
 
         backend.write(ID_QUERY)
         parts.append(_read_until(backend, timeout, ID_RESPONSE))

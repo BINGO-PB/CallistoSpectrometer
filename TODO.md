@@ -23,6 +23,9 @@ estão em `src/callisto/infrastructure/resources/*.json`.
       excluído por padrão).
 - [x] Recursos de protocolo em `src/callisto/infrastructure/resources/`
       (`FPUcodes.json`, `CALLISTOmodrd.json`, `CALLISTOserialcmds.json`).
+- [x] Carregar a tabela de frequências na EEPROM (`FEx,db1,db2,cb,bb`):
+      `callisto-frequencies` + `scripts/hw_apply_plan.py` (visto no
+      `frq00400.cfg`/`ttyUSB4`, firmware V1.8, 400 canais).
 - [x] `uv`: `[dependency-groups]` e `uv.lock`.
 - [x] CI com matriz Python 3.10–3.13.
 
@@ -107,10 +110,24 @@ Marcadores em `tests/hardware/`; ver `tests/hardware/README.md`.
       300 s).
 - [x] Overview espectral com todos os canais.
 - [x] Streaming ZeroMQ.
-- [ ] Carregar tabela de frequências na EEPROM (`FEx,y,z`) — **escrita**:
-      exige procedimento aprovado (ver `rescue/`).
+- [x] Carregar tabela de frequências na EEPROM (`FEx,db1,db2,cb,bb`) —
+      ferramenta `callisto-frequencies` (dry-run + backup + verificação);
+      validada no hardware em 2026-11-28 (`frq00400`, 400 canais).
 - [ ] Faixa calibrada 1300–1715 MHz — requer instrumentação de RF; registrar
       como evidência de bancada.
+
+
+      - code quality
+    - remover uso de `os.path`usando pathlib
+    - variáveis dummy em loops ou comprehensions não utilizadas são `_`
+    - logger com mensagens formatadas separadamente, designadas msg
+    - docstrings para modulos, classes e funções
+
+- `writers.py`
+    - hdf5 com a seguinte estrutura semelhante ao projeto bingo-sdhdf:
+        - Observação mno modo sky é gravada da hierarquia `astronomy` observações em modos hot, warm, cold são armazenadas em calibração. 
+        - Metadados da observação indicam SKY, COLD, WARM, HOT, eixo de frequencias e eixo temporal em segundos + t_start. Unidade de tempo nos metadados.
+        - Uma observação reutiliza a mesma estrutura hdf ao longo de 24h, quando arquivo é rotacionado, 
 
 ---
 

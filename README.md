@@ -37,8 +37,9 @@ Entrypoints instalados:
 
 | Comando | Módulo | Função |
 |---------|--------|--------|
-| `callisto` | `callisto.cli:main` | daemon e `test-config` |
+| `callisto` | `callisto.cli:main` | daemon, `test-config`, `--verify-config`, `--verify-hw` |
 | `callisto-calibration` | `callisto.calibration_cli:main` | CLI da unidade de calibração |
+| `callisto-frequencies` | `callisto.frequency_cli:main` | carrega a tabela `frq*.cfg` na EEPROM do receptor |
 
 Também é possível rodar sem instalar, com `python -m callisto` e
 `PYTHONPATH=src`.
@@ -108,6 +109,32 @@ O controle da CalU (`CtrlRelais_V1.ino`, D25 serial 9600 8N1) é feito por
 `callisto-calibration` ou programaticamente via
 `callisto.calibration_controller.CalibrationController`. Ver
 `docs/calibration_quickstart.md` e `docs/calibration_controller_guide.md`.
+
+## Carregar a tabela de frequências (EEPROM)
+
+`callisto-frequencies` grava a tabela `frq*.cfg` na EEPROM do receptor com o
+comando `FEx,db1,db2,cb,bb`. Por padrão é **dry-run**: mostra o plano (canal,
+frequência de céu, frequência do tuner, banda e comando) sem abrir a porta.
+
+```bash
+# plano apenas (offline)
+callisto-frequencies --config callisto.cfg --offline --lo 25.43
+
+# ler a EEPROM, comparar e só então gravar (com backup)
+callisto-frequencies --config callisto.cfg \
+    --backup eeprom_backup.json --write --verify 10 --report upload.json
+```
+
+O LO interno é detectado pela versão do firmware (`V1.8` → 25.43 MHz;
+`<=1.7` → 27.0 MHz); use `--lo` para forçar. Os bytes `cb`/`bb` são lidos dos
+canais atuais da EEPROM por banda (default para a banda alta: `198,4`) e podem
+ser informados com `--band-bytes high=198,4`.
+
+Em um host de bancada sem as dependências do pacote, gere o plano com
+`--report` e aplique com `scripts/hw_apply_plan.py` (somente stdlib).
+
+> Carregar a EEPROM é uma operação de **escrita**. Pare o daemon, faça backup
+> (`--backup`) e confira o plano antes de usar `--write`.
 
 ## Estrutura do pacote
 
