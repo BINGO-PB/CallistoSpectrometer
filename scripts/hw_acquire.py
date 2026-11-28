@@ -119,7 +119,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--plan", required=True, help="plano JSON com F0/L")
     parser.add_argument("--sweeps", type=int, default=5)
-    parser.add_argument("--duration", type=float, default=0.0, help="limite em segundos")
+    parser.add_argument(
+        "--duration", type=float, default=0.0, help="limite em segundos"
+    )
     parser.add_argument("--delay", type=int, default=30, help="comando M (ms)")
     parser.add_argument("--gain", type=int, default=0, help="comando O (0 desativa)")
     parser.add_argument("--f0", type=float, default=None, help="sobrescreve F0")
