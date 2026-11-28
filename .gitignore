@@ -1,13 +1,72 @@
+# --- Python / empacotamento ---
 __pycache__/
 *.py[cod]
-*.egg-info/
+*$py.class
 *.egg
+*.egg-info/
 .eggs/
-dist/
 build/
-.env
-.venv
+dist/
+wheels/
+pip-wheel-metadata/
+
+# --- Ambientes virtuais ---
+.venv/
 venv/
+env/
+ENV/
+
+# --- Ferramentas de teste e lint ---
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
+.tox/
+.nox/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# --- Configuração local e segredos ---
+.env
+.env.*
+!.env.example
+config/*.local.cfg
+
+# --- Runtime: dados de aquisição, logs e overviews ---
+data/
+log/
+overview/
+config/data/
+config/log/
+*.log
+*.h5
+*.hdf5
+
+# --- Material de recuperação de firmware (LOCAL, nunca versionar) ---
+# Ver rescue/README.md. Contém dumps, evidências de bancada, firmware de
+# reposição e procedimentos de recuperação do hardware de calibração.
+rescue/
+# Legado: pastas que foram consolidadas em rescue/.
+callisto_reborn/
+firmware/
+
+# --- Referências binárias (datasheets, gráficos) mantidas fora do git ---
+docs/refs/
+
+# --- Artefatos binários de firmware ---
+*.hex
+*.elf
+*.bin
+
+# --- Documentação gerada ---
+docs/_build/
+
+# --- Editores e sistema operacional ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*~

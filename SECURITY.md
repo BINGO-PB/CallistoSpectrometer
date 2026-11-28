@@ -1,21 +1,37 @@
-# Security Policy
+# Política de segurança
 
-## Supported Versions
+## Versões suportadas
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Correções de segurança são aplicadas à série `1.x` mais recente.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+| Versão | Suporte |
+|--------|---------|
+| 1.x    | :white_check_mark: |
+| < 1.0  | :x: |
 
-## Reporting a Vulnerability
+## Como reportar uma vulnerabilidade
 
-Use this section to tell people how to report a vulnerability.
+**Não abra uma issue pública** para vulnerabilidades de segurança.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Envie um e-mail para **radiotelescopiobingo@df.ufcg.edu.br** com:
+
+- descrição do problema e impacto potencial;
+- versão do pacote (`python -c "import callisto; print(callisto.__version__)"`)
+  e sistema operacional;
+- passos para reproduzir ou prova de conceito;
+- se possível, sugestão de correção.
+
+Você pode esperar um acuse de recebimento em até 5 dias úteis. Se a
+vulnerabilidade for aceita, combinaremos um prazo de correção e divulgação
+responsável; se for recusada, explicaremos o motivo.
+
+## Escopo
+
+O projeto controla hardware de radioastronomia e abre portas seriais e um socket
+TCP de controle. São de interesse especial:
+
+- exposição do socket TCP de controle (`net_port`) fora de rede confiável;
+- comandos seriais arbitrários enviados à CalU/receptor;
+- leitura de arquivos de configuração e escrita em diretórios de dados/logs.
+
+Relate qualquer comportamento inesperado nesses caminhos.

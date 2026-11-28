@@ -6,7 +6,7 @@ Este módulo restaura as funcionalidades de controle da unidade de calibração 
 
 ## Hardware Suportado
 
-- **Calibration Unit (CalU)**: Componentes conforme especificado em `rescue/CalUandControl-V04.pdf`
+- **Calibration Unit (CalU)**: Componentes conforme especificado em `CalUandControl-V04.pdf` (material local em `rescue/`, fora do versionamento)
 - **Controller (Arduino Micro)**: Firmware `CtrlRelais_V1.ino`
 - **Interface**: Cabo serial D25 RS-232 (9600 baud, 8N1)
 
@@ -68,11 +68,29 @@ from callisto.calibration_controller import CalibrationSequence
 
 sequence = CalibrationSequence(controller, logger)
 
-# Calibração com carga quente
+# Ciclo da especificação: Tcold na antena + Thot com a fonte de ruído
+sequence.run_standard_cycle(cold_sec=10.0, hot_sec=10.0)
+
+# Calibração com carga quente (relé K3)
 sequence.calibrate_with_hot_load(duration_sec=10.0)
 
-# Calibração com carga morna
+# Calibração com carga morna (relé K4)
 sequence.calibrate_with_warm_load(duration_sec=10.0)
+```
+
+#### `callisto.infrastructure.sync_serial`
+Transporte serial usado pelas ferramentas da CalU. Duas diferenças em relação ao
+`serial.Serial` cru: espera o boot depois de abrir a porta (abrir a porta USB
+reseta a placa) e mantém um transcrito de tudo o que foi trocado.
+
+```python
+from callisto.infrastructure.sync_serial import SyncSerialTransport
+
+transport = SyncSerialTransport("/dev/serial/by-id/usb-...-if00", settle=2.0)
+transport.open()
+transport.send_line("ant")
+print(transport.read_available(timeout=0.3))
+transport.close()
 ```
 
 ### 2. Interface CLI: `callisto.calibration_cli`
@@ -81,14 +99,14 @@ Aplicação de linha de comando para teste e controle manual.
 
 **Uso:**
 ```bash
-# Linux/macOS
-python -m callisto.calibration_cli /dev/ttyUSB0
+# Listar portas, com o caminho persistente by-id
+python -m callisto.calibration_cli --list
 
-# Windows
-python -m callisto.calibration_cli COM3
+# Abrir a porta (prefira o caminho by-id)
+python -m callisto.calibration_cli /dev/serial/by-id/usb-...-if00
 
 # Com baudrate personalizado
-python -m callisto.calibration_cli /dev/ttyUSB0 --baudrate 9600
+python -m callisto.calibration_cli COM3 --baudrate 9600
 ```
 
 **Comandos CLI:**
@@ -99,39 +117,39 @@ hot             - Injeta carga quente (Texcess)
 warm            - Injeta carga morna (Texcess-6dB)
 ns-on           - Ativa fonte de ruído
 ns-off          - Desativa fonte de ruído
-status          - Mostra status atual
-version         - Consulta versão do firmware
-calibrate-hot   - Executa sequência completa de calibração
+status          - Mostra o estado rastreado pelo host
+version         - Consulta a versão do firmware (-v)
+firmware-help   - Lista os comandos do firmware (-h)
+cycle           - Executa o ciclo Tcold/Thot padrão
+raw <texto>     - Envia texto cru (bancada)
 help            - Lista todos os comandos
-quit            - Sai do programa
+quit            - Sai (devolve a unidade ao modo observação)
 ```
 
 **Exemplo de sessão interativa:**
 ```bash
-$ python -m callisto.calibration_cli /dev/ttyUSB0
-✓ Connected to /dev/ttyUSB0 at 9600 baud
-
-Querying firmware version...
-  CtrlRelais_V1.ino, 2022-09-09/cm
-
-Calibration Unit CLI - Type 'help' for commands, 'quit' to exit
+$ python -m callisto.calibration_cli /dev/serial/by-id/usb-...-if00
+✓ /dev/serial/by-id/usb-...-if00 aberto em 9600 baud
+  firmware: CtrlRelais_V1.ino, 2022-09-09/cm
 
 > version
   CtrlRelais_V1.ino, 2022-09-09/cm
 
-> calibrate-hot
-Running calibration sequence (10s per phase)...
-ℹ Starting calibration sequence with hot load
+> cycle
+ℹ Ciclo: 10.0 s de antena (Tcold) e 10.0 s de ruido (Thot)
+ℹ Iniciando ciclo Tcold/Thot (10.0s/10.0s)
 → Sent calibration command: ant
-ℹ Acquiring Tcold from antenna
-→ Sent calibration command: hot
-ℹ Acquiring Thot from hot load
+ℹ Tcold: antena por 10.0 s
+→ Sent calibration command: ns-on
+ℹ Thot: fonte de ruido por 10.0 s
+→ Sent calibration command: ns-off
 → Sent calibration command: ant
-ℹ Calibration sequence complete
-✓ Calibration complete
+ℹ Ciclo concluido; unidade em observacao
+✓ Ciclo concluido
 
 > quit
-✓ Disconnected
+ℹ Unidade devolvida ao modo observacao
+✓ porta fechada
 ```
 
 ## Integração com o Daemon Callisto
@@ -144,18 +162,23 @@ from callisto.infrastructure.serial_backend import AsyncSerialBackend
 
 # Inicializar backend serial para CalU
 calu_backend = AsyncSerialBackend(logger=logging_function)
-if calu_backend.start(port="/dev/ttyUSB0", baudrate=9600):
+if calu_backend.start(port="/dev/serial/by-id/usb-...-if00", baudrate=9600):
     # Criar controlador de calibração
     controller = CalibrationController(
         write_callback=calu_backend.write,
         read_callback=calu_backend.read_char,
         logger=logging_function,
     )
-    
+
+    # O backend assíncrono não implementa a espera de boot: confirme o link
+    # antes de qualquer comando de relé e trate None como falha.
+    if controller.get_version() is None:
+        raise RuntimeError("CalU nao respondeu a -v")
+
     # Executar sequência de calibração
     sequence = CalibrationSequence(controller, logging_function)
-    sequence.calibrate_with_hot_load(duration_sec=10.0)
-    
+    sequence.run_standard_cycle(cold_sec=10.0, hot_sec=10.0)
+
     # Verificar status
     if controller.is_noise_enabled():
         controller.disable_noise_source()
@@ -291,9 +314,12 @@ newgrp dialout
 
 ## Referências
 
-- Documentação de hardware: `rescue/CalUandControl-V04.pdf`
-- Firmware Arduino: `rescue/CtrlRelais_V1.ino`
-- Exemplos: Ver tests em `tests/test_calibration_controller.py`
+- `docs/calibration_quickstart.md` — guia rápido de uso da CLI.
+- `docs/architecture.md` — camadas e fluxo de runtime.
+- Documentação de hardware e firmware de referência (`CalUandControl-V04.pdf`,
+  `CtrlRelais_V1.ino`): material local em `rescue/`, não versionado.
+- Exemplos: `examples/calibration_unit_example.py` e
+  `tests/test_calibration_controller.py`.
 
 ## Licença
 

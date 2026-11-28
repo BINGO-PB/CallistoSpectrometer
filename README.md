@@ -1,105 +1,166 @@
 # callisto
 
-Python daemon for data acquisition from Callisto radio spectrometers.
+Daemon em Python para aquisição de dados de espectrômetros Callisto
+(e-Callisto), com arquitetura hexagonal, escritores FITS/HDF5 e streaming
+opcional via ZeroMQ para pipelines de análise (BINGO / KUNLUN).
 
-> This repository provides a modern, async Python daemon for Callisto
-> radio spectrometer receivers, with a hexagonal architecture and
-> optional ZeroMQ streaming for downstream pipelines (e.g. BINGO / KUNLUN).
+[![CI](https://github.com/BINGO-PB/callisto/actions/workflows/ci.yml/badge.svg)](https://github.com/BINGO-PB/callisto/actions/workflows/ci.yml)
 
-## Features
+## Funcionalidades
 
-- Compatible serial protocol with Callisto receivers.
-- Hexagonal architecture (`domain` / `application` / `ports` / `adapters`).
-- FITS and HDF5 writers, with headers defined from JSON templates
-	(`docs/fitsheader.json`, `docs/hdf5atrrbs.json`).
-- Optional ZeroMQ PUB stream of spectra for real-time consumers.
-- Scheduler compatible with legacy `scheduler.cfg` files.
-- Configurable via simple `callisto.cfg` INI-style files.
+- Protocolo serial compatível com receptores Callisto.
+- Arquitetura hexagonal (`domain` / `application` / `infrastructure`).
+- Escritores FITS e HDF5, com cabeçalhos definidos a partir dos templates JSON
+  (`docs/fitsheader.json`, `docs/hdf5atrrbs.json`).
+- Stream ZeroMQ PUB opcional de espectros para consumidores em tempo real.
+- Agendador compatível com arquivos `scheduler.cfg` legados.
+- Configuração por arquivos INI (`callisto.cfg`).
+- CLI de validação de configuração (`callisto test-config`).
+- Controle da unidade de calibração (CalU) via `callisto-calibration`.
 
-## Installation
+## Instalação
 
-From a cloned repository, inside a virtual environment:
+Em um ambiente virtual, a partir do clone do repositório:
 
 ```bash
 pip install .
 ```
 
-To install with optional ZeroMQ support:
+Com suporte opcional a ZeroMQ:
 
 ```bash
 pip install .[zmq]
 ```
 
-After installing, the following entry point is available:
+Entrypoints instalados:
 
-- `callisto`
+| Comando | Módulo | Função |
+|---------|--------|--------|
+| `callisto` | `callisto.cli:main` | daemon e `test-config` |
+| `callisto-calibration` | `callisto.calibration_cli:main` | CLI da unidade de calibração |
 
-## Quick start
+Também é possível rodar sem instalar, com `python -m callisto` e
+`PYTHONPATH=src`.
 
-1. Copy the example configuration files:
+## Início rápido
 
-	 - `examples/callisto.cfg`
-	 - `examples/frq00005.cfg`
-	 - `examples/scheduler.cfg`
+1. Copie os arquivos de configuração de `config/` para um diretório gravável
+   (por exemplo, sob o seu home) e ajuste no mínimo:
 
-	 into a writable directory (e.g. under your home) and adjust at least:
+   - `[datapath]` / `[logpath]` (ou `CALLISTO_DATADIR` / `CALLISTO_LOGDIR`);
+   - `[rxcomport]` para a porta serial do receptor (ex.: `/dev/ttyUSB0`).
 
-	 - `[datapath]` / `[logpath]` (or `CALLISTO_DATADIR` / `CALLISTO_LOGDIR`)
-	 - `[rxcomport]` to match your serial device (e.g. `/dev/ttyUSB0`).
+   ```bash
+   mkdir -p ~/callisto-run && cp config/callisto.cfg config/scheduler.cfg ~/callisto-run/
+   cp examples/frq00005.cfg ~/callisto-run/
+   ```
 
-2. Start the daemon pointing to your config:
+2. Valide a configuração antes de subir o daemon:
 
-	 ```bash
-	 callisto --config /path/to/callisto.cfg
-	 ```
+   ```bash
+   callisto --config ~/callisto-run/callisto.cfg test-config
+   ```
 
-3. Use the TCP control port (or the CLI wrapper) to start/stop
-	 acquisition according to the measurement modes described in
-	 `docs/configurations.md`.
+3. Suba o daemon:
 
-If the hardware does not respond to the serial handshake, the Python
-daemon will refuse to enter RUNNING state and will log the reason in
-`callisto.log` under the configured log directory.
+   ```bash
+   callisto --config ~/callisto-run/callisto.cfg
+   ```
 
-## ZeroMQ streaming
+4. Use a porta TCP de controle (`net_port`) para iniciar/parar a aquisição
+   conforme os *measurement modes* descritos em `docs/configurations.md`.
 
-If `zmq_pub_endpoint` is configured (or the environment variable
-`CALLISTO_ZMQ_PUB_ENDPOINT` is set), the data writer will publish each
-acquired buffer via a ZeroMQ PUB socket. The frame layout is documented
-in `callisto/adapters/zmq_pub.py` and is designed for consumption by
-analysis pipelines (e.g. a KUNLUN client) or simple viewers.
+Se o hardware não responder ao handshake serial, o daemon não entra no estado
+`RUNNING` e registra o motivo em `callisto.log` no diretório de log
+configurado.
 
-An example GUI client is available in `examples/zmq_viewer.py`, which
-subscribes to the PUB socket and displays a live waterfall using
-PyQt5/pyqtgraph.
+## Fluxo serial
 
-## Package layout
+Depois do handshake, o daemon programa o receptor (ganho do tuner, trigger de
+software, atraso de medição, frequência inicial, comprimento de varredura e o
+formato `%4` em hex) e solicita varreduras com `P2`, uma por buffer. `stop`
+envia `S0` e aguarda o reconhecimento `$CRX:Stopped`.
 
-- `callisto/domain/`: Pydantic models for configuration and domain
-	entities.
-- `callisto/application/`: configuration loading, scheduler, and control
-	logic.
-- `callisto/ports/`: abstract ports for serial backends and data
-	writers.
-- `callisto/adapters/`: concrete adapters (serial backend, file/ZMQ
-	writers, etc.).
-- `callisto/runtime.py`: Python daemon runtime and compatibility wrapper
-	with the legacy C daemon.
-- `callisto/cli.py`: command-line entry point.
-- `docs/`: user/developer documentation, FITS/HDF5 header templates and
-	reference material.
-- `examples/`: example configuration files and simple tools.
+O receptor mantém o programa de canais na EEPROM; o upload (`FEx,y,z`) **não**
+é feito pelo daemon, então `L<n>` deve corresponder ao número de canais
+armazenados no receptor (ver `docs/configurations.md`).
 
-## Documentation
+Se o arquivo de frequências declarar `[external_lo]`, seus canais são as
+frequências recebidas (céu) e o receptor sintoniza a banda intermediária: o
+daemon envia `F0` com `|LO - RF|` (ex.: LO 1760 MHz e 900 MHz de céu →
+860 MHz no tuner) e mantém os valores de céu como eixo de frequência do
+FITS/HDF5.
 
-High-level architecture, configuration examples, and protocol details
-are described in the `docs/` directory. The long-term goal is to expose
-these via a Sphinx/MyST documentation site (see `AGENTS.md` for the
-documentation manifesto and conventions).
+## Streaming ZeroMQ
 
-## Acknowledgements
+Se `zmq_pub_endpoint` estiver configurado (ou a variável
+`CALLISTO_ZMQ_PUB_ENDPOINT`), o escritor publica cada buffer adquirido em um
+socket PUB. O layout do frame (`schema: callisto-zmq-1`) está em
+`src/callisto/infrastructure/zmq_pub.py`.
 
-This project is a Python port with additional features based on the
-original work by Alex Myczko, distributed as the Debian package
-`callisto` (version 1.1.0-3, maintainer `Alex Myczko <tar@debian.org>`),
-adapted and extended for the BINGO Collaboration.
+Um cliente GUI de exemplo está em `examples/zmq_viewer.py` (PyQt5/pyqtgraph,
+waterfall ao vivo).
+
+## Unidade de calibração (CalU)
+
+O controle da CalU (`CtrlRelais_V1.ino`, D25 serial 9600 8N1) é feito por
+`callisto-calibration` ou programaticamente via
+`callisto.calibration_controller.CalibrationController`. Ver
+`docs/calibration_quickstart.md` e `docs/calibration_controller_guide.md`.
+
+## Estrutura do pacote
+
+- `src/callisto/domain/` — modelos Pydantic de configuração e entidades.
+- `src/callisto/application/` — carregamento de configuração, frequências,
+  protocolo do socket de controle e controlador da CalU.
+- `src/callisto/infrastructure/` — portas (`Protocol`) e adaptadores: serial
+  assíncrono e síncrono, escritores FITS/HDF5, ZeroMQ.
+- `src/callisto/runtime.py` — runtime do daemon puro-Python e compatibilidade
+  com o daemon C legado (`ecallisto`).
+- `src/callisto/cli.py` — entrypoint de linha de comando.
+- `docs/` — documentação (MyST/Sphinx), templates de cabeçalho FITS/HDF5 e
+  auditorias (`docs/audits/`).
+- `examples/` — arquivos de frequência e utilitários de exemplo.
+- `config/` — configuração padrão do receptor e do agendador.
+
+Detalhes em `docs/architecture.md`.
+
+## Desenvolvimento
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[test]"
+python -m pytest -q
+```
+
+A suíte roda direto do checkout (o `pyproject.toml` adiciona `src` ao
+`sys.path`). O CI (`.github/workflows/ci.yml`) executa os testes em Python
+3.10–3.13.
+
+## Material não versionado
+
+Este repositório **não** inclui:
+
+- `rescue/` — recuperação de firmware do controlador de calibração, dumps,
+  evidências de bancada e firmware de reposição. Ver `rescue/README.md` no
+  checkout local.
+- `docs/refs/` — datasheets e gráficos de referência (PDF/PNG/GIF).
+- Dados de aquisição (`config/data/`, `data/`, `overview/`) e logs
+  (`config/log/`, `log/`).
+
+## Documentação
+
+A arquitetura, os exemplos de configuração e os detalhes de protocolo estão em
+`docs/`. O objetivo de longo prazo é publicar essa documentação como site
+Sphinx/MyST (ver `AGENTS.md` para as convenções).
+
+## Licença
+
+GPL-3.0-only. Ver `LICENSE`.
+
+## Agradecimentos
+
+Este projeto é um porte em Python, com funcionalidades adicionais, do trabalho
+original de Alex Myczko, distribuído como o pacote Debian `callisto`
+(versão 1.1.0-3, mantenedor `Alex Myczko <tar@debian.org>`), adaptado e
+estendido pela BINGO Collaboration.

@@ -12,8 +12,8 @@ file can be selected via ``--config``.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 from .application.config_loader import load_config, load_schedule_file
 from .runtime import main as _main
@@ -24,9 +24,7 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
 
     Returns 0 on success, non-zero on validation errors.
     """
-    import os
     import socket
-    import sys
     from pathlib import Path
 
     from .application.frequencies import load_frequencies
@@ -48,7 +46,7 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
         return 1
 
     try:
-        config_path_obj.open('r').close()
+        config_path_obj.open("r").close()
     except PermissionError:
         errors.append(f"❌ Configuration file not readable: {config_path}")
         return 1
@@ -66,10 +64,15 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
     if not serial_port:
         errors.append("❌ No serial port configured (rxcomport or serialport)")
     else:
-        if not Path(f"/dev/{serial_port}").exists():
-            warnings.append(f"⚠️  Serial port /dev/{serial_port} not found (may be USB)")
+        # ``rxcomport`` is usually already an absolute path (/dev/...). Only
+        # prefix /dev/ for bare device names such as ``ttyUSB0``.
+        port_path = Path(serial_port)
+        if not port_path.is_absolute():
+            port_path = Path("/dev") / serial_port
+        if not port_path.exists():
+            warnings.append(f"⚠️  Serial port {port_path} not found (may be USB)")
         else:
-            print(f"✅ Serial port configured: {serial_port}")
+            print(f"✅ Serial port configured: {port_path}")
 
     # 4. Check directories
     config_dir = config_path_obj.parent
@@ -140,16 +143,24 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
     # 5. Check frequency file
     frq_file = cfg.frqfile
     if frq_file:
-        frq_path = config_dir / frq_file if not Path(frq_file).is_absolute() else Path(frq_file)
+        frq_path = (
+            config_dir / frq_file
+            if not Path(frq_file).is_absolute()
+            else Path(frq_file)
+        )
         if not frq_path.exists():
             warnings.append(f"⚠️  Frequency file not found: {frq_path}")
         else:
             try:
                 freqs = load_frequencies(str(frq_path))
                 if freqs:
-                    print(f"✅ Frequency file loaded: {len(freqs)} channels from {frq_path}")
+                    print(
+                        f"✅ Frequency file loaded: {len(freqs)} channels from {frq_path}"
+                    )
                 else:
-                    warnings.append(f"⚠️  Frequency file exists but no frequencies loaded: {frq_path}")
+                    warnings.append(
+                        f"⚠️  Frequency file exists but no frequencies loaded: {frq_path}"
+                    )
             except Exception as e:
                 errors.append(f"❌ Failed to load frequency file {frq_path}: {e}")
     else:
@@ -163,7 +174,9 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
     if schedule_path_obj.exists():
         try:
             schedule = load_schedule_file(schedule_path)
-            print(f"✅ Schedule file loaded: {len(schedule)} entries from {schedule_path}")
+            print(
+                f"✅ Schedule file loaded: {len(schedule)} entries from {schedule_path}"
+            )
         except Exception as e:
             errors.append(f"❌ Failed to parse schedule file {schedule_path}: {e}")
     else:
@@ -185,11 +198,12 @@ def _test_config(config_path: str, schedule_path: str | None) -> int:
         print("ℹ️  TCP control server disabled (net_port <= 0)")
 
     # 8. Check ZMQ port (if configured)
-    zmq_port = getattr(cfg, 'zmqport', None)
+    zmq_port = getattr(cfg, "zmqport", None)
     if zmq_port:
         try:
             # Try to bind to check if port is available
             import zmq
+
             context = zmq.Context()
             socket = context.socket(zmq.PUB)
             socket.bind(f"tcp://127.0.0.1:{zmq_port}")
@@ -282,7 +296,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # main loop, which reads its own config files from the CWD.
         _cfg = load_config(str(config_path))
 
-        schedule_path: str | None = args.schedule
+        schedule_path: str | None = getattr(args, "schedule", None)
         if schedule_path is None:
             schedule_path = str(config_path.parent / "scheduler.cfg")
         _schedule_entries = load_schedule_file(schedule_path)
@@ -293,8 +307,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         old_cwd = Path.cwd()
         try:
             import os
+
+            # The pure-Python daemon reads ``callisto.cfg`` from the CWD by
+            # default; export the resolved path so that a custom name passed
+            # with ``--config`` (e.g. ``callisto.local.cfg``) is honoured.
+            old_cfg_env = os.environ.get("CALLISTO_CONFIG")
+            os.environ["CALLISTO_CONFIG"] = str(config_path)
             os.chdir(cfg_dir)
-            result = _main()
+            try:
+                result = _main()
+            finally:
+                if old_cfg_env is None:
+                    os.environ.pop("CALLISTO_CONFIG", None)
+                else:
+                    os.environ["CALLISTO_CONFIG"] = old_cfg_env
         finally:
             os.chdir(old_cwd)
 

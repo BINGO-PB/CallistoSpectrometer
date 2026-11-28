@@ -13,7 +13,8 @@ Last modified: 2026-02-24
 
 from __future__ import annotations
 
-from typing import Protocol, Sequence, runtime_checkable
+from collections.abc import Sequence
+from typing import Protocol, runtime_checkable
 
 from ..domain import OVSItem
 
@@ -22,7 +23,7 @@ from ..domain import OVSItem
 class SerialBackendPort(Protocol):
     """Abstract serial backend used by the runtime.
 
-    Concrete implementation: :class:`callisto.adapters.serial_backend.AsyncSerialBackend`.
+    Concrete implementation: :class:`callisto.infrastructure.serial_backend.AsyncSerialBackend`.
     """
 
     def start(
@@ -49,7 +50,7 @@ class SerialBackendPort(Protocol):
 class DataWriterPort(Protocol):
     """Abstract interface for persisting data buffers and overviews.
 
-    Concrete implementation: :class:`callisto.adapters.writers.DataWriterEngine`.
+    Concrete implementation: :class:`callisto.infrastructure.writers.DataWriterEngine`.
     """
 
     def fits_init(self) -> bool:  # pragma: no cover - structural
@@ -70,6 +71,6 @@ class DataWriterPort(Protocol):
 
 
 __all__ = [
-    "SerialBackendPort",
     "DataWriterPort",
+    "SerialBackendPort",
 ]

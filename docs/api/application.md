@@ -14,4 +14,14 @@ title: Application layer
    :members:
    :undoc-members:
    :show-inheritance:
+
+.. automodule:: callisto.application.frequencies
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: callisto.application.calibration_controller
+   :members:
+   :undoc-members:
+   :show-inheritance:
 ```

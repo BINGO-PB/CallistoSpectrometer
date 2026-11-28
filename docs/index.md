@@ -4,15 +4,16 @@ title: Callisto documentation
 
 # Callisto
 
-Python daemon for e-Callisto radio spectrometers.
+Daemon em Python para receptores e-Callisto, com arquitetura hexagonal,
+escritores FITS/HDF5 e streaming opcional via ZeroMQ.
 
-This documentation describes the overall architecture, configuration
-files, and main runtime flows, and exposes a minimal API reference for
-the hexagonal layers.
+Esta documentação descreve a arquitetura, os arquivos de configuração, os
+principais fluxos de runtime e uma referência mínima da API das camadas
+hexagonais.
 
 ```{toctree}
 :maxdepth: 2
-:caption: Overview
+:caption: Visão geral
 
 architecture
 configurations
@@ -20,10 +21,33 @@ configurations
 
 ```{toctree}
 :maxdepth: 2
-:caption: API reference
+:caption: Unidade de calibração (CalU)
+
+calibration_quickstart
+calibration_controller_guide
+```
+
+```{toctree}
+:maxdepth: 2
+:caption: Referência da API
 
 api/domain
 api/application
 api/ports
 api/adapters
 ```
+
+```{toctree}
+:maxdepth: 2
+:caption: Auditorias
+
+audits/index
+```
+
+## Material não versionado
+
+- `rescue/` — recuperação de firmware do controlador de calibração, evidências
+  de bancada e firmware de reposição. Mantido apenas localmente (ver
+  `rescue/README.md`).
+- `docs/refs/` — datasheets e gráficos de referência (PDF/PNG/GIF), fora do git.
+

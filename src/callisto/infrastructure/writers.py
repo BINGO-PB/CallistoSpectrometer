@@ -15,7 +15,8 @@ import datetime
 import importlib
 import json
 import os
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from ..domain import Config, OVSItem
 from .ports import DataWriterPort
@@ -75,8 +76,8 @@ class DataWriterEngine:
             if not pub.start():
                 self._logger(
                     1,
-                    "ZMQ publisher disabled (pyzmq missing or bind/connect failed)",
-                    None,
+                    "ZMQ publisher disabled (%s)",
+                    pub.last_error or "pyzmq missing or bind/connect failed",
                 )
                 return
             self._zmq_pub = pub
@@ -129,6 +130,36 @@ class DataWriterEngine:
         name = f"CALLISTO_{self._config.instrument}_{stamp}.{ext}"
         return os.path.join(self._config.datadir, name)
 
+    @staticmethod
+    def _docs_candidates(filename: str) -> list[str]:
+        """Candidate paths for the JSON templates shipped under ``docs/``.
+
+        Depending on the installation the templates may live inside the
+        package (``callisto/docs``), in the repository root (``src``
+        layout) or under the current working directory.
+        """
+
+        package_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        repo_root = os.path.dirname(os.path.dirname(package_dir))
+        return [
+            os.path.join(package_dir, "docs", filename),
+            os.path.join(repo_root, "docs", filename),
+            os.path.join(os.getcwd(), "docs", filename),
+        ]
+
+    def _load_docs_json(self, filename: str, label: str) -> dict:
+        """Load a JSON template from the first readable ``docs`` candidate."""
+
+        last_error: Exception | None = None
+        for path in self._docs_candidates(filename):
+            try:
+                with open(path, "r", encoding="utf-8") as fh:
+                    return json.load(fh)
+            except Exception as exc:  # pragma: no cover - depends on FS
+                last_error = exc
+        self._logger(1, "Failed to load %s: %s", label, last_error)
+        return {}
+
     def _fits_prepare_header(self, ts_us: int, end_ts_us: int):
         """Build a FITS header using ``docs/fitsheader.json`` as template.
 
@@ -141,14 +172,9 @@ class DataWriterEngine:
         assert self._astropy_fits is not None
 
         if self._fits_header_template is None:
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            docs = os.path.join(base, "docs", "fitsheader.json")
-            try:
-                with open(docs, "r", encoding="utf-8") as f:
-                    self._fits_header_template = json.load(f)
-            except Exception as e:  # pragma: no cover - depends on FS
-                self._logger(1, "Failed to load FITS header template: %s", e)
-                self._fits_header_template = {}
+            self._fits_header_template = self._load_docs_json(
+                "fitsheader.json", "FITS header template"
+            )
 
         tpl = dict(self._fits_header_template or {})
         hdr = self._astropy_fits.Header()
@@ -202,14 +228,9 @@ class DataWriterEngine:
         """Prepare top-level HDF5 attributes based on JSON template."""
 
         if self._hdf5_attrs_template is None:
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            docs = os.path.join(base, "docs", "hdf5atrrbs.json")
-            try:
-                with open(docs, "r", encoding="utf-8") as f:
-                    self._hdf5_attrs_template = json.load(f)
-            except Exception as e:  # pragma: no cover - depends on FS
-                self._logger(1, "Failed to load HDF5 attrs template: %s", e)
-                self._hdf5_attrs_template = {}
+            self._hdf5_attrs_template = self._load_docs_json(
+                "hdf5atrrbs.json", "HDF5 attrs template"
+            )
 
         tpl = dict(self._hdf5_attrs_template.get("file_level_attributes", {}))
 
@@ -226,14 +247,9 @@ class DataWriterEngine:
 
     def _hdf5_prepare_overview_attrs(self, ts_us: int) -> dict:
         if self._hdf5_attrs_template is None:
-            base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            docs = os.path.join(base, "docs", "hdf5atrrbs.json")
-            try:
-                with open(docs, "r", encoding="utf-8") as f:
-                    self._hdf5_attrs_template = json.load(f)
-            except Exception as e:  # pragma: no cover - depends on FS
-                self._logger(1, "Failed to load HDF5 attrs template: %s", e)
-                self._hdf5_attrs_template = {}
+            self._hdf5_attrs_template = self._load_docs_json(
+                "hdf5atrrbs.json", "HDF5 attrs template"
+            )
 
         tpl = dict(self._hdf5_attrs_template.get("overview_file_attributes", {}))
         tpl["INSTRUME"] = str(self._config.instrument)
@@ -260,7 +276,7 @@ class DataWriterEngine:
 
         channel_frequencies_mhz = self._get_channel_frequencies()
         if channel_frequencies_mhz:
-            nchan = max(1, int(len(channel_frequencies_mhz)))
+            nchan = max(1, len(channel_frequencies_mhz))
         else:
             nchan = max(1, int(self._config.nchannels))
         if raw.size < nchan:

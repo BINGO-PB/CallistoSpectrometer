@@ -16,15 +16,16 @@ import os
 import socket
 import threading
 import time
-from typing import Callable
+from collections import deque
+from collections.abc import Callable
 
-from .infrastructure.serial_backend import AsyncSerialBackend
-from .infrastructure.writers import DataWriterEngine
 from .application import control as app_control
 from .application.config_loader import load_config, load_schedule_file
-from .application.frequencies import load_frequencies
+from .application.frequencies import load_frequency_program
 from .constants import (
     DATA_END,
+    DATA_FORMAT_HEX8,
+    DATA_HEX_DIGITS,
     DATA_START,
     EEPROM_READY,
     ID_QUERY,
@@ -37,10 +38,17 @@ from .constants import (
     RUNNING,
     SCHEDULE_CHECK_INTERVAL,
     STOPPED,
+    TUNER_MAX_MHZ,
+    TUNER_MIN_MHZ,
 )
 from .domain import Config, ScheduleEntry
+from .infrastructure.serial_backend import AsyncSerialBackend
+from .infrastructure.writers import DataWriterEngine
 from .logging_utils import logprintf, setup_file_logging
 from .time_utils import get_usecs, utc_iso_from_us
+
+# Characters accepted as hex nibbles in the data stream.
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 
 
 class _PythonDaemon:
@@ -52,12 +60,21 @@ class _PythonDaemon:
     small for now and can be extended incrementally.
     """
 
-    def __init__(self, cfg: Config, schedule: list[ScheduleEntry]):
+    def __init__(
+        self,
+        cfg: Config,
+        schedule: list[ScheduleEntry],
+        base_dir: str = "",
+    ):
         self._cfg = cfg
         self._schedule = list(schedule)
         self._state = STOPPED
         self._stop_event = threading.Event()
         self._channel_frequencies_cache: list[float] | None = None
+        self._external_lo_mhz = 0.0
+        # Directory used to resolve relative paths from the configuration
+        # (frqfile lives next to callisto.cfg, not in the process cwd).
+        self._base_dir = base_dir or os.getcwd()
 
         # Preload channel frequencies so that ``nchannels`` in the
         # configuration matches the actual table where possible. This
@@ -77,6 +94,9 @@ class _PythonDaemon:
         # acquisition state
         self._acq_thread: threading.Thread | None = None
         self._acq_stop = threading.Event()
+        # Characters consumed while waiting for the start acknowledgement,
+        # pushed back so the acquisition loop sees them again.
+        self._pending_chars: deque[str] = deque()
 
         # timers derived from legacy configuration (milliseconds)
         try:
@@ -103,17 +123,54 @@ class _PythonDaemon:
             self._channel_frequencies_cache = []
             return self._channel_frequencies_cache
 
-        base_dir = os.getcwd()
+        base_dir = self._base_dir
         path = frqfile
         if not os.path.isabs(path):
             path = os.path.join(base_dir, path)
 
-        freqs = load_frequencies(path)
+        program = load_frequency_program(path)
+        self._external_lo_mhz = program.external_lo_mhz
+        # The file lists the received (sky) frequencies; this is what the
+        # FITS/HDF5 axis must use.
+        freqs = list(program.channels)
         self._channel_frequencies_cache = freqs
-        if freqs:
-            logprintf(2, "Loaded %d channel frequencies from %s", len(freqs), path)
-        else:
+        if not freqs:
             logprintf(1, "No channel frequencies loaded from %s", path)
+            return freqs
+
+        tuning = program.tuning_frequencies()
+        if program.external_lo_mhz > 0.0:
+            logprintf(
+                2,
+                "Loaded %d channels from %s (RF %.3f-%.3f MHz, LO %.3f MHz -> "
+                "tuner %.3f-%.3f MHz)",
+                len(freqs),
+                path,
+                freqs[0],
+                freqs[-1],
+                program.external_lo_mhz,
+                tuning[0],
+                tuning[-1],
+            )
+        else:
+            logprintf(2, "Loaded %d channel frequencies from %s", len(freqs), path)
+
+        # The tuner (not the sky frequencies) is what must fall inside the
+        # hardware range.
+        outside = [f for f in tuning if f < TUNER_MIN_MHZ or f > TUNER_MAX_MHZ]
+        if outside:
+            logprintf(
+                1,
+                "%d of %d channels need a tuner frequency outside %.0f-%.0f MHz "
+                "(%.3f-%.3f MHz in %s); the receiver cannot cover this programme",
+                len(outside),
+                len(freqs),
+                TUNER_MIN_MHZ,
+                TUNER_MAX_MHZ,
+                tuning[0],
+                tuning[-1],
+                path,
+            )
         return freqs
 
     # --- serial helpers ---------------------------------------------------
@@ -201,123 +258,283 @@ class _PythonDaemon:
         return frames
 
     def _acquisition_loop(self) -> None:
-        """Acquisition loop that mirrors the legacy C daemon.
+        """Acquisition loop for the firmware ``%4`` hex stream.
 
-        The Callisto firmware multiplexes two streams over the same
-        serial link:
+        The receiver multiplexes two streams over the serial link:
 
         * *messages* delimited by :data:`MESSAGE_START` / ``MESSAGE_END``
           (e.g. ``CRX:Started``), and
-        * *hex-encoded data* delimited by :data:`DATA_START` /
-          :data:`DATA_END`, carrying 8/10-bit samples as four ASCII
-          hex digits per value.
+        * *hex-encoded data*: with the default data format (``%4``) each
+          8-bit sample arrives as two ASCII hex digits, without any
+          separator between samples.
 
-        This loop follows the same high-level state machine as the C
-        implementation, but delegates actual persistence to
-        :class:`DataWriterEngine` instead of hand-written FITS I/O.
+        Because the sample stream has no terminator, the loop flushes a
+        buffer every ``samples_per_sweep`` samples (the program length),
+        which is the granularity the FITS/HDF5 writers expect. A stray
+        ``&`` (older firmware variants) still forces a partial flush.
         """
 
+        freqs = self._get_channel_frequencies()
+        samples_per_sweep = max(
+            1, len(freqs) if freqs else int(self._cfg.nchannels or 1)
+        )
+
         in_message = False
-        in_data = False
+        after_message = False
         message: list[str] = []
-        hex_chars: list[str] = []
-        data_start_ts_us: int | None = None
+        nibbles: list[str] = []
+        samples = bytearray()
+        first_sample_us: int | None = None
 
-        def _flush_data() -> None:
-            nonlocal hex_chars, data_start_ts_us
-            if not hex_chars:
-                data_start_ts_us = None
+        def _flush(complete: bool = True) -> None:
+            """Persist the samples collected so far, if any.
+
+            When ``complete`` is true a whole sweep was collected, so the
+            next sweep is requested from the firmware; this is how the
+            continuous recording is driven (``P1`` is not honoured by
+            this firmware).
+            """
+
+            nonlocal samples, first_sample_us
+            if not samples:
+                first_sample_us = None
                 return
-
-            # Decode four-hex-digit values into 8-bit samples. The
-            # legacy daemon supports both 8-bit and 10-bit firmware;
-            # here we always reduce values to 8 bits, matching the
-            # original behaviour for 10-bit data (value >> 2).
-            text = "".join(hex_chars)
-            buf = bytearray()
-            # only complete groups of 4 hex chars
-            end = (len(text) // 4) * 4
-            for i in range(0, end, 4):
-                group = text[i : i + 4]
-                try:
-                    value = int(group, 16)
-                except ValueError:
-                    logprintf(1, "Invalid hex group %r in data stream", group)
-                    continue
-                # 0x2323 is used as an internal end marker by the
-                # firmware; ignore it here and rely on DATA_END for
-                # framing.
-                if value == 0x2323:
-                    continue
-                buf.append((value >> 2) & 0xFF)
-
-            if not buf:
-                data_start_ts_us = None
-                return
-
-            ts_us = data_start_ts_us or get_usecs()
+            ts_us = first_sample_us or get_usecs()
             try:
-                self._writer.write_data_buffer(bytes(buf), ts_us)
+                self._writer.write_data_buffer(bytes(samples), ts_us)
             except Exception as exc:  # pragma: no cover - defensive
                 logprintf(1, "Failed to persist data buffer: %s", exc)
+            logprintf(3, "Received data buffer len=%d at %d", len(samples), ts_us)
+            samples = bytearray()
+            first_sample_us = None
+            if complete:
+                self._request_sweep()
 
-            logprintf(3, "Received data buffer len=%d at %d", len(buf), ts_us)
-            hex_chars = []
-            data_start_ts_us = None
+        # A stalled receiver would otherwise stop recording silently: if
+        # no sample arrives within the watchdog window, ask for another
+        # sweep.
+        watchdog_s = max(
+            60.0,
+            samples_per_sweep
+            * max(1, int(getattr(self._cfg, "timerinterval", 1) or 1))
+            / 1000.0
+            * 3.0,
+        )
+        last_activity = time.time()
 
         while not self._acq_stop.is_set() and not self._stop_event.is_set():
-            ch = self._serial.read_char(timeout=0.5)
+            ch = (
+                self._pending_chars.popleft()
+                if self._pending_chars
+                else (self._serial.read_char(timeout=0.5))
+            )
             if ch is None:
+                if time.time() - last_activity > watchdog_s:
+                    logprintf(
+                        1,
+                        "No data for %.0fs; requesting another sweep",
+                        watchdog_s,
+                    )
+                    self._request_sweep()
+                    last_activity = time.time()
                 continue
 
-            # Message framing (status lines from firmware)
-            if in_message and ch == MESSAGE_END:
-                msg = "".join(message)
-                in_message = False
-                message.clear()
-                # For now we simply log messages; higher-level state
-                # handling (e.g. CRX:Started/Stopped) can be wired in
-                # later if needed.
-                logprintf(3, "Firmware message: %s", msg)
+            # Message framing (status lines from the firmware)
+            if in_message:
+                if ch == MESSAGE_END:
+                    logprintf(3, "Firmware message: %s", "".join(message))
+                    in_message = False
+                    message.clear()
+                    after_message = True
+                elif len(message) < MAX_MESSAGE:
+                    message.append(ch)
                 continue
 
-            if not in_message and ch == MESSAGE_START:
+            if ch == MESSAGE_START:
                 in_message = True
                 message.clear()
                 continue
 
-            if in_message:
-                if (
-                    len(message) < MAX_MESSAGE
-                ):  # LB:COMMENT::Definir MAX_MESSAGE como um valor razoável para evitar consumo excessivo de memória em caso de mensagens malformadas ou ataques.
-                    message.append(ch)
+            # The firmware prefixes a data block with a single '2' marker
+            # right after a message; it must not be mistaken for a nibble.
+            if after_message and ch == DATA_START:
+                after_message = False
                 continue
+            after_message = False
 
             # Ignore EEPROM-ready notifications
             if ch == EEPROM_READY:
                 continue
 
-            # Data framing (ASCII hex stream)
-            if not in_data and ch == DATA_START:
-                in_data = True
-                hex_chars = []
-                data_start_ts_us = get_usecs()
+            if ch == DATA_END:
+                _flush(complete=False)
+                nibbles.clear()
                 continue
 
-            if in_data and ch == DATA_END:
-                _flush_data()
-                in_data = False
+            if ch not in _HEX_DIGITS:
+                logprintf(3, "Unexpected character %r outside message/data", ch)
                 continue
 
-            if in_data:
-                # Accept only hex characters; anything else is
-                # treated as a protocol error and ignored for now.
-                if ch.strip():
-                    hex_chars.append(ch)
+            if first_sample_us is None:
+                first_sample_us = get_usecs()
+            last_activity = time.time()
+            nibbles.append(ch)
+            if len(nibbles) < DATA_HEX_DIGITS:
                 continue
+            value = int("".join(nibbles), 16)
+            nibbles.clear()
+            samples.append(value & 0xFF)
+            if len(samples) >= samples_per_sweep:
+                _flush()
 
-            # Anything that reaches here is outside known framing.
-            logprintf(1, "Unexpected character %r outside message/data", ch)
+        # A sweep interrupted by the stop command is incomplete; writing it
+        # would add a short row with the wrong frequency axis.
+        if samples:
+            logprintf(
+                2,
+                "Discarding partial sweep of %d/%d samples",
+                len(samples),
+                samples_per_sweep,
+            )
+
+    def _drain_serial(self, max_chars: int = 4096) -> None:
+        """Discard bytes already queued by the transport.
+
+        Used before sending a new command so stale traffic (left over
+        from a previous sweep) cannot be mistaken for a response.
+        """
+
+        self._pending_chars.clear()
+        for _ in range(max_chars):
+            if self._serial.read_char(timeout=0.01) is None:
+                return
+
+    def _build_acquisition_program(self) -> list[str]:
+        """Build the serial program that configures a recording session.
+
+        The sequence follows the command set documented in the
+        e-Callisto operating manual:
+
+        * ``O<agc>``  tuner gain PWM (optional);
+        * ``T0``      software trigger (``T1``/timer mode leaves this
+          firmware unresponsive, so it is never used);
+        * ``M<ms>``   measuring delay in milliseconds;
+        * ``F0<MHz>`` start frequency on receiver #0;
+        * ``L<n>``    sweep length (number of channels);
+        * ``%4``      data format: 8-bit samples as hex, no separators.
+
+        Sweeps themselves are requested one at a time with ``P2`` (see
+        :meth:`_request_sweep`), which is the only continuous mode that
+        this firmware honours.
+        """
+
+        commands: list[str] = []
+        if int(getattr(self._cfg, "agclevel", 0) or 0) > 0:
+            commands.append(f"O{int(self._cfg.agclevel)}")
+        commands.append("T0")
+        commands.append(f"M{max(1, int(getattr(self._cfg, 'timerinterval', 1) or 1))}")
+
+        freqs = self._get_channel_frequencies()
+        nchannels = len(freqs) if freqs else int(self._cfg.nchannels or 1)
+        if freqs:
+            # The tuner is set with the IF when an external LO is declared.
+            start = (
+                abs(self._external_lo_mhz - freqs[0])
+                if self._external_lo_mhz > 0.0
+                else freqs[0]
+            )
+            if TUNER_MIN_MHZ <= start <= TUNER_MAX_MHZ:
+                # The firmware expects the MHz value zero-padded to three
+                # integer digits ("F0045.000" for 45 MHz).
+                commands.append(f"F0{start:07.3f}")
+            else:
+                logprintf(
+                    1,
+                    "First channel needs tuner %.3f MHz, outside %.0f-%.0f MHz; "
+                    "not sending F0",
+                    start,
+                    TUNER_MIN_MHZ,
+                    TUNER_MAX_MHZ,
+                )
+        commands.append(f"L{max(1, nchannels)}")
+        commands.append(DATA_FORMAT_HEX8)
+        return commands
+
+    def _request_sweep(self) -> None:
+        """Ask the firmware for one more sweep (continuous recording)."""
+
+        try:
+            self._serial.write("P2\r")
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "Failed to request next sweep: %s", exc)
+
+    def _start_acquisition_stream(self, timeout: float = 10.0) -> bool:
+        """Send the acquisition program and confirm that data is flowing.
+
+        The firmware only emits ``$CRX:Started`` when it was completely
+        idle; when a sweep is already pending it starts streaming samples
+        directly. Both cases are accepted as a successful start, otherwise
+        the daemon would abort on a healthy link.
+        """
+
+        try:
+            self._drain_serial()
+            program = self._build_acquisition_program()
+            logprintf(2, "Sending acquisition program: %s", " ".join(program))
+            for command in program:
+                self._serial.write(f"{command}\r")
+                # The firmware parses one command per line; a short gap
+                # avoids dropping commands while it retunes.
+                time.sleep(0.05)
+
+            # First sweep: P2 asks for one sweep, S1 starts the state
+            # machine. Further sweeps are requested from the acquisition
+            # loop as each buffer is completed.
+            self._serial.write("P2\r")
+            time.sleep(0.05)
+            self._serial.write("S1\r")
+
+            deadline = time.time() + max(1.0, float(timeout))
+            in_message = False
+            seen: list[str] = []
+            while time.time() < deadline:
+                ch = self._serial.read_char(timeout=0.2)
+                if ch is None:
+                    continue
+
+                if ch == MESSAGE_START:
+                    in_message = True
+                    seen.clear()
+                    continue
+                if in_message:
+                    if ch == MESSAGE_END:
+                        in_message = False
+                        if "".join(seen).startswith("CRX:Started"):
+                            logprintf(
+                                2, "Receiver acknowledged start ($CRX:Started)", None
+                            )
+                            return True
+                        seen.clear()
+                    elif len(seen) < MAX_MESSAGE:
+                        seen.append(ch)
+                    continue
+
+                if ch in _HEX_DIGITS:
+                    # Samples are already arriving: push the nibble back so
+                    # the acquisition loop keeps the stream aligned.
+                    self._pending_chars.append(ch)
+                    logprintf(
+                        2, "Receiver is streaming data; acquisition started", None
+                    )
+                    return True
+
+            logprintf(
+                1, "No start confirmation from the receiver (no message, no data)", None
+            )
+            return False
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "Failed to start acquisition stream: %s", exc)
+            return False
 
     # --- high-level actions used by the control protocol -----------------
 
@@ -333,6 +550,14 @@ class _PythonDaemon:
             # error, close the port and keep the daemon in STOPPED
             # state so that schedulers or operators can retry later.
             logprintf(0, "Aborting start: receiver did not respond to handshake", None)
+            self._close_serial()
+            return
+        if not self._start_acquisition_stream():
+            logprintf(
+                0,
+                "Aborting start: receiver did not acknowledge the acquisition program",
+                None,
+            )
             self._close_serial()
             return
         self._acq_stop.clear()
@@ -361,15 +586,37 @@ class _PythonDaemon:
         if self._acq_thread is not None:
             self._acq_thread.join(timeout=2.0)
             self._acq_thread = None
-        # After signalling stop and waiting for the acquisition loop
-        # to finish, give the serial path a chance to drain remaining
-        # data according to timeouthexdata before closing the
-        # transport.
-        if getattr(self, "_timeout_hexdata_s", 0.0) > 0.0:
+        # After signalling stop and waiting for the acquisition loop to
+        # finish, ask the firmware to stop measuring and give the serial
+        # path a chance to drain remaining data according to
+        # timeouthexdata before closing the transport.
+        if self._serial is not None:
             try:
-                time.sleep(self._timeout_hexdata_s)
-            except Exception:  # pragma: no cover - defensive
-                pass
+                self._serial.write("S0\r")
+                confirmed = False
+                deadline = time.time() + max(5.0, self._timeout_hexdata_s + 30.0)
+                seen: list[str] = []
+                while time.time() < deadline:
+                    ch = self._serial.read_char(timeout=0.2)
+                    if ch is None:
+                        continue
+                    seen.append(ch)
+                    if len(seen) > 512:
+                        del seen[:-256]
+                    if "$CRX:Stopped" in "".join(seen):
+                        confirmed = True
+                        break
+                if confirmed:
+                    logprintf(2, "Receiver acknowledged stop ($CRX:Stopped)", None)
+                else:
+                    logprintf(
+                        1,
+                        "No '$CRX:Stopped' response after S0 (receiver may be "
+                        "busy with the current sweep)",
+                        None,
+                    )
+            except Exception as exc:  # pragma: no cover - defensive
+                logprintf(1, "Failed to send stop command: %s", exc)
         self._close_serial()
         self._state = STOPPED
 
@@ -456,14 +703,26 @@ class _PythonDaemon:
                     pass
         logprintf(2, "Client disconnected from %s:%d", addr[0], addr[1])
 
-    def _server_loop(self) -> None:
+    def _server_loop(self) -> bool:
         if self._cfg.net_port <= 0:
             logprintf(2, "net_port not configured; TCP control server disabled")
-            return
+            return True
         srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        srv.bind(("0.0.0.0", int(self._cfg.net_port)))
-        srv.listen(5)
+        try:
+            srv.bind(("0.0.0.0", int(self._cfg.net_port)))
+            srv.listen(5)
+        except OSError as exc:
+            # A raw traceback here is useless for the operator: the usual
+            # cause is another daemon (or a stale test) holding the port.
+            logprintf(
+                0,
+                "Cannot bind TCP control port %d: %s (another daemon running?)",
+                int(self._cfg.net_port),
+                exc,
+            )
+            srv.close()
+            return False
         logprintf(
             2, "Python Callisto TCP control server listening on %d", self._cfg.net_port
         )
@@ -477,6 +736,7 @@ class _PythonDaemon:
                 threading.Thread(
                     target=self._handle_client, args=(conn, addr), daemon=True
                 ).start()
+        return True
 
     # --- public API -------------------------------------------------------
 
@@ -491,12 +751,13 @@ class _PythonDaemon:
         sched_thread = threading.Thread(target=self._scheduler_loop, daemon=True)
         sched_thread.start()
 
+        server_ok = True
         try:
-            self._server_loop()
+            server_ok = self._server_loop()
         finally:
             self._stop_event.set()
             sched_thread.join(timeout=2.0)
-        return 0
+        return 0 if server_ok else 1
 
 
 def _python_daemon_main() -> int:
@@ -506,7 +767,8 @@ def _python_daemon_main() -> int:
     directory, as ensured by :mod:`callisto.cli`.
     """
 
-    cfg_path = os.path.abspath("callisto.cfg")
+    cfg_path = os.environ.get("CALLISTO_CONFIG") or os.path.abspath("callisto.cfg")
+    cfg_path = os.path.abspath(cfg_path)
     cfg = load_config(cfg_path)
 
     sched_path = os.path.join(os.path.dirname(cfg_path), cfg.schedulefile)
@@ -528,7 +790,7 @@ def _python_daemon_main() -> int:
     except Exception as exc:  # pragma: no cover - depends on FS/permissions
         logprintf(1, "File logging disabled: %s", exc)
 
-    daemon = _PythonDaemon(cfg, schedule)
+    daemon = _PythonDaemon(cfg, schedule, base_dir=os.path.dirname(cfg_path))
     return daemon.serve_forever()
 
 
@@ -538,7 +800,6 @@ def _import_legacy_main() -> Callable[[], int | None]:
     If the external module is unavailable, the pure-Python daemon is
     used instead. This allows development and tests to run without the
     Debian package installed.
-    LB:COMMENT::REMOVE
     """
 
     try:  # pragma: no cover - depends on system packages
@@ -549,11 +810,14 @@ def _import_legacy_main() -> Callable[[], int | None]:
         return _python_daemon_main
 
 
-_LEGACY_MAIN: Callable[[], int | None] = _import_legacy_main()
-
-
 def main() -> int:
-    """Execute the daemon and return a POSIX exit code."""
+    """Execute the daemon and return a POSIX exit code.
 
-    result = _LEGACY_MAIN()
+    The implementation is resolved at call time instead of import time so
+    that a legacy ``ecallisto`` package installed later (or a monkeypatched
+    ``_python_daemon_main`` in tests) is actually honoured.
+    """
+
+    daemon_main = _import_legacy_main()
+    result = daemon_main()
     return int(result) if result is not None else 0

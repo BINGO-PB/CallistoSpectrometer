@@ -1,15 +1,14 @@
-# Arquivos de documentação principais
+# Arquivos distribuídos no sdist.
 include README.md
-include AUTHORS
-include COPYING
+include LICENSE
+include pyproject.toml
+include .gitignore
 
-# Documentação de arquitetura e manuais
-recursive-include docs *.md
-recursive-include man *
+# Documentação textual e templates usados em runtime (FITS/HDF5)
+recursive-include docs *.md *.json *.mmd *.py
 
-# Exemplos de configuração distribuídos com o sdist
-# (podem ser copiados para /etc/e-callisto em instalações manuais)
-recursive-include examples *.cfg
+# Exemplos de configuração e utilitários
+recursive-include examples *.cfg *.py
 
-# Arquivos de suporte Debian (referência operacional)
-recursive-include debian *.cfg *.service *.default *.udev README.Debian
+# Nota: binários (PDF/PNG/GIF), material de recuperação (rescue/) e
+# artefatos de firmware (.hex/.elf/.bin) não são versionados.

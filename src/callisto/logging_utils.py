@@ -17,7 +17,22 @@ def set_debug(enabled: bool) -> None:
 
 
 def logprintf(level: int, fmt: str, *args: object) -> None:
-    msg = fmt % args if args else fmt
+    """Log ``fmt`` applying printf-style substitution only when needed.
+
+    The legacy C daemon always calls ``logprintf(level, msg, extra)``, so a
+    literal ``None`` is frequently passed as the third argument for messages
+    without placeholders. Applying ``%`` to such a message raises
+    ``TypeError: not all arguments converted during string formatting`` and
+    used to mask real results (e.g. the serial handshake outcome), therefore
+    the substitution is guarded.
+    """
+
+    msg = fmt
+    if args:
+        try:
+            msg = fmt % args
+        except (TypeError, ValueError):
+            msg = fmt if args == (None,) else f"{fmt} {' '.join(map(str, args))}"
     if level == 0:
         logger.error(msg)
     elif level == 1:

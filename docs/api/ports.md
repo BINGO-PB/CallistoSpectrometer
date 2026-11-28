@@ -5,7 +5,7 @@ title: Ports
 # Ports
 
 ```{eval-rst}
-.. automodule:: callisto.ports
+.. automodule:: callisto.infrastructure.ports
    :members:
    :undoc-members:
    :show-inheritance:

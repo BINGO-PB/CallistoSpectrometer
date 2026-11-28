@@ -1,4 +1,3 @@
-# LB:COMMENT::Type annotation com tipos primitivos, seguindo PEP 484
 """callisto/domain/models.py
 
 Pydantic domain models representing core Callisto entities.
@@ -8,8 +7,6 @@ Last modified: 2026-02-24
 """
 
 from __future__ import annotations
-
-from typing import Optional
 
 from pydantic import BaseModel, Field
 
@@ -29,7 +26,7 @@ class Buffer(BaseModel):
 
     data: bytes = Field(default=b"")
     size: int = 0
-    timestamp: Optional[int] = None
+    timestamp: int | None = None
 
 
 class OVSItem(BaseModel):
@@ -119,13 +116,13 @@ class ScheduleEntry(BaseModel):
 
     t: int
     action: int
-    focuscode: Optional[int] = None
+    focuscode: int | None = None
 
 
 __all__ = [
     "Buffer",
-    "OVSItem",
-    "Firmware",
     "Config",
+    "Firmware",
+    "OVSItem",
     "ScheduleEntry",
 ]

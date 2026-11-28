@@ -5,17 +5,22 @@ title: Adapters
 # Adapters
 
 ```{eval-rst}
-.. automodule:: callisto.adapters.serial_backend
+.. automodule:: callisto.infrastructure.serial_backend
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: callisto.adapters.writers
+.. automodule:: callisto.infrastructure.sync_serial
    :members:
    :undoc-members:
    :show-inheritance:
 
-.. automodule:: callisto.adapters.zmq_pub
+.. automodule:: callisto.infrastructure.writers
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+.. automodule:: callisto.infrastructure.zmq_pub
    :members:
    :undoc-members:
    :show-inheritance:

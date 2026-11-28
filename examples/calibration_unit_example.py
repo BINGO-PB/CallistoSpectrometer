@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """examples/calibration_unit_example.py
 
-Practical example of using the CalU controller to perform calibration.
+Practical example of driving the CalU (calibration unit) from Python.
 
-This example shows how to:
-1. Connect to the calibration unit via serial
-2. Query hardware version
-3. Perform manual calibration steps
-4. Run a complete calibration sequence
+The example reuses ``callisto.infrastructure.sync_serial`` on purpose: the boot
+delay after opening the port and the bounded reads are exactly the details that
+make a hand-written pyserial snippet fail on this hardware.
+
+Usage:
+    python examples/calibration_unit_example.py /dev/serial/by-id/usb-...-if00
+    python examples/calibration_unit_example.py COM3 9600
 
 Copyright BINGO Collaboration
 Last modified: 2026-11-13
@@ -17,65 +19,13 @@ import sys
 import time
 from pathlib import Path
 
-# Add src to path for development
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from callisto.calibration_controller import (
     CalibrationController,
     CalibrationSequence,
 )
-
-
-class SimpleSerialPort:
-    """Minimal serial port wrapper for examples."""
-    
-    def __init__(self, port: str, baudrate: int = 9600) -> None:
-        self._port_name = port
-        self._baudrate = baudrate
-        self._port = None
-    
-    def open(self) -> bool:
-        """Open the serial port."""
-        try:
-            import serial
-            self._port = serial.Serial(
-                port=self._port_name,
-                baudrate=self._baudrate,
-                timeout=0.1,
-            )
-            print(f"✓ Connected to {self._port_name}")
-            return True
-        except Exception as e:
-            print(f"✗ Failed to open {self._port_name}: {e}", file=sys.stderr)
-            return False
-    
-    def close(self) -> None:
-        """Close the serial port."""
-        if self._port:
-            try:
-                self._port.close()
-                print("✓ Disconnected")
-            except Exception:
-                pass
-    
-    def write(self, data: str) -> None:
-        """Write data to the serial port."""
-        if self._port:
-            try:
-                self._port.write(data.encode("ascii", errors="ignore"))
-            except Exception as e:
-                print(f"✗ Write error: {e}", file=sys.stderr)
-    
-    def read_char(self, timeout: float = 1.0) -> str | None:
-        """Read a single character from the serial port."""
-        if self._port and self._port.in_waiting:
-            try:
-                data = self._port.read(1)
-                if data:
-                    return chr(data[0])
-            except Exception:
-                pass
-        return None
+from callisto.infrastructure.sync_serial import SyncSerialTransport
 
 
 def logger(level: int, msg: str, extra: object | None) -> None:
@@ -91,103 +41,92 @@ def logger(level: int, msg: str, extra: object | None) -> None:
             print(f"{prefix} {msg} {extra}")
 
 
-def example_basic_commands(controller: CalibrationController) -> None:
-    """Example: Send basic commands."""
-    print("\n=== Basic Commands ===\n")
-    
-    print("1. Query firmware version...")
+def example_identification(controller: CalibrationController) -> None:
+    """Example: identify the firmware before touching any relay."""
+    print("\n=== Identificacao ===\n")
+
     version = controller.get_version()
-    if version:
-        print(f"   Firmware: {version}")
-    
-    print("\n2. Switch to antenna...")
+    if version is None:
+        print("   ✗ sem resposta: porta, baud ou firmware errado")
+        return
+    print(f"   firmware: {version}")
+
+    help_text = controller.get_help()
+    if help_text:
+        first_line = help_text.splitlines()[0]
+        print(f"   ajuda   : {first_line}")
+
+
+def example_basic_commands(controller: CalibrationController) -> None:
+    """Example: send the source selection and noise source commands."""
+    print("\n=== Comandos basicos ===\n")
+
+    print("1. Selecionando antena...")
     if controller.select_antenna():
-        print("   OK - Antenna selected")
-    
-    print("\n3. Enable noise source...")
+        print(f"   OK - fonte ativa: {controller.active_source_name}")
+
+    print("\n2. Ligando a fonte de ruido...")
     if controller.enable_noise_source():
-        print("   OK - Noise source enabled")
-        print(f"   Status: {controller.is_noise_enabled()}")
-    
-    print("\n4. Disable noise source...")
+        print(f"   OK - ruido: {'ON' if controller.is_noise_enabled() else 'OFF'}")
+
+    print("\n3. Desligando a fonte de ruido...")
     if controller.disable_noise_source():
-        print("   OK - Noise source disabled")
-        print(f"   Status: {controller.is_noise_enabled()}")
+        print(f"   OK - ruido: {'ON' if controller.is_noise_enabled() else 'OFF'}")
 
 
-def example_hot_load_calibration(controller: CalibrationController) -> None:
-    """Example: Perform hot load calibration."""
-    print("\n=== Hot Load Calibration ===\n")
-    
+def example_standard_cycle(controller: CalibrationController) -> None:
+    """Example: run the Tcold/Thot cycle defined in the specification."""
+    print("\n=== Ciclo Tcold/Thot ===\n")
+    print("  1. Antena por 3 s (Tcold)")
+    print("  2. Fonte de ruido por 3 s (Thot)")
+    print("  3. Retorno a antena\n")
+
     sequence = CalibrationSequence(controller, logger)
-    
-    print("Running calibration sequence...")
-    print("This will:")
-    print("  1. Select antenna (measure Tcold)")
-    print("  2. Inject hot load (measure Thot)")
-    print("  3. Return to antenna\n")
-    
-    if sequence.calibrate_with_hot_load(duration_sec=2.0):
-        print("\n✓ Calibration complete!")
+    if sequence.run_standard_cycle(cold_sec=3.0, hot_sec=3.0):
+        print("\n✓ Ciclo concluido, unidade em observacao")
     else:
-        print("\n✗ Calibration failed!")
-
-
-def example_warm_load_calibration(controller: CalibrationController) -> None:
-    """Example: Perform warm load calibration."""
-    print("\n=== Warm Load Calibration ===\n")
-    
-    sequence = CalibrationSequence(controller, logger)
-    
-    print("Running warm load calibration sequence...")
-    print("This will:")
-    print("  1. Select antenna (measure Tcold)")
-    print("  2. Inject warm load (measure Twarm)")
-    print("  3. Return to antenna\n")
-    
-    if sequence.calibrate_with_warm_load(duration_sec=2.0):
-        print("\n✓ Warm calibration complete!")
-    else:
-        print("\n✗ Warm calibration failed!")
+        print("\n✗ Ciclo falhou, verifique a unidade")
 
 
 def main() -> int:
     """Main example entry point."""
     if len(sys.argv) < 2:
-        print("Usage: python calibration_unit_example.py <serial_port>")
-        print("Example: python calibration_unit_example.py /dev/ttyUSB0")
+        print("Uso: python calibration_unit_example.py <porta_serial> [baudrate]")
+        print("Ex.: python calibration_unit_example.py /dev/serial/by-id/usb-...-if00")
         return 1
-    
+
     port = sys.argv[1]
     baudrate = int(sys.argv[2]) if len(sys.argv) > 2 else 9600
-    
-    # Open serial connection
-    serial_port = SimpleSerialPort(port, baudrate)
-    if not serial_port.open():
-        return 1
-    
+
     try:
-        # Create controller
-        controller = CalibrationController(
-            write_callback=serial_port.write,
-            read_callback=serial_port.read_char,
-            logger=logger,
-        )
-        
-        # Run examples
+        transport = SyncSerialTransport(port, baudrate=baudrate, settle=2.0)
+        transport.open()
+    except Exception as exc:
+        print(f"✗ Falha ao abrir {port}: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"✓ Conectado a {port} ({baudrate} baud)")
+
+    controller = CalibrationController(
+        write_callback=transport.write,
+        read_callback=transport.read_char,
+        logger=logger,
+    )
+
+    try:
+        example_identification(controller)
+        time.sleep(1)
         example_basic_commands(controller)
         time.sleep(1)
-        
-        example_hot_load_calibration(controller)
-        time.sleep(1)
-        
-        example_warm_load_calibration(controller)
-        
-        print("\n✓ Examples completed!")
+        example_standard_cycle(controller)
+        print("\n✓ Exemplos concluidos")
         return 0
-    
     finally:
-        serial_port.close()
+        # Nunca deixar a fonte de ruido ligada ao encerrar.
+        controller.disable_noise_source()
+        controller.select_antenna()
+        transport.close()
+        print("✓ Desconectado")
 
 
 if __name__ == "__main__":

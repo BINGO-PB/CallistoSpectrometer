@@ -1,0 +1,26 @@
+# Normaliza finais de linha e marca binários para o Git.
+
+* text=auto eol=lf
+
+*.py    text diff=python
+*.md    text
+*.toml  text
+*.cfg   text
+*.ini   text
+*.yml   text
+*.yaml  text
+*.json  text
+*.mmd   text
+
+# Binários (nunca diff/normalizar)
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.pdf  binary
+*.h5   binary
+*.hdf5 binary
+*.hex  binary
+*.bin  binary
+*.elf  binary
+*.pyc  binary

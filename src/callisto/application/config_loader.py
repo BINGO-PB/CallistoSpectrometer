@@ -1,4 +1,3 @@
-# LB:COMMENT::Estamos usando pathlib para lidar com pastas, em todo o projeto.
 """callisto/application/config_loader.py
 
 Configuration and schedule loaders for Callisto.
@@ -15,20 +14,23 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Iterable, Mapping
 from datetime import time
 from pathlib import Path
-from typing import Iterable, Mapping
 
 from ..domain import Config, ScheduleEntry
 from ..logging_utils import logprintf
 
 _KEY_VALUE_RE = re.compile(r"^\[(?P<key>[^\]]+)\]\s*=\s*(?P<value>.*)$")
+# Inline comments only start after whitespace, otherwise values such as
+# ``tcp://*:5556`` would be truncated to ``tcp:``.
+_INLINE_COMMENT_RE = re.compile(r"(?:^|\s)(?://|#)")
 
 
 def _strip_inline_comment(value: str) -> str:
-    for sep in ("//", "#"):
-        if sep in value:
-            value = value.split(sep, 1)[0]
+    match = _INLINE_COMMENT_RE.search(value)
+    if match is not None:
+        value = value[: match.start()]
     return value.strip()
 
 
@@ -101,6 +103,7 @@ def _apply_cfg_pair(cfg: Config, key: str, value: str) -> Config:
         "autostart": "autostart",
         "outputformat": "output_format",
         "net_port": "net_port",
+        "schedulefile": "schedulefile",
         "datapath": "datadir",
         "logpath": "logdir",
         "ovsdir": "ovsdir",
@@ -193,6 +196,10 @@ def load_config(
         overrides["datadir"] = env["CALLISTO_DATADIR"].strip()
     if "CALLISTO_LOGDIR" in env:
         overrides["logdir"] = env["CALLISTO_LOGDIR"].strip()
+    if "CALLISTO_RXCOMPORT" in env:
+        # Bench convenience: select the receiver port without editing the
+        # shipped template (e.g. a /dev/serial/by-id path that changes).
+        overrides["rxcomport"] = env["CALLISTO_RXCOMPORT"].strip()
     if "CALLISTO_OUTPUT_FORMAT" in env:
         overrides["output_format"] = env["CALLISTO_OUTPUT_FORMAT"].strip().lower()
     if "CALLISTO_ZMQ_PUB_ENDPOINT" in env and not cfg.zmq_pub_endpoint:

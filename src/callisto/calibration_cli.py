@@ -1,13 +1,24 @@
 """callisto/calibration_cli.py
 
-Command-line interface for testing and controlling the calibration unit.
+Interactive command line for the calibration unit (CalU) D25 interface.
 
-This tool allows manual testing of the calibration unit connected via D25
-serial interface, without requiring the full daemon infrastructure. It is
-useful for hardware debugging and functional verification.
+This tool talks directly to the controller board running ``CtrlRelais_V1.ino``
+(9600 8N1, commands ``ant``/``cal``/``hot``/``warm``/``ns-on``/``ns-off``)
+without the daemon, so it is the first thing to run when the hardware has to be
+verified on the bench.
+
+Differences from a plain pyserial shell:
+
+- the port is opened with the boot delay required by the USB reset, otherwise
+  the first command is swallowed by the bootloader;
+- on exit the unit is returned to observation (noise source off, antenna
+  selected) unless ``--no-safe-state`` is given;
+- ``--list`` shows the persistent ``/dev/serial/by-id`` names, which is the
+  only path that survives a replug.
 
 Usage:
-    python -m callisto.calibration_cli /dev/ttyUSB0
+    python -m callisto.calibration_cli --list
+    python -m callisto.calibration_cli /dev/serial/by-id/usb-...-if00
     python -m callisto.calibration_cli COM3 --baudrate 9600
 
 Copyright BINGO Collaboration
@@ -17,243 +28,236 @@ Last modified: 2026-11-13
 from __future__ import annotations
 
 import argparse
-import queue
 import sys
-import threading
-import time
-from pathlib import Path
-from typing import Callable
 
+from .calibration_controller import CalibrationController, CalibrationSequence
+from .infrastructure.sync_serial import (
+    SerialPortError,
+    SyncSerialTransport,
+    list_serial_ports,
+)
 
-def _import_external_module(module_name: str):
-    """Import external module while avoiding collision with local ``serial.py``."""
-    
-    script_dir = str(Path(__file__).resolve().parent)
-    cwd = str(Path.cwd())
-    removed: list[str] = []
-
-    for p in list(sys.path):
-        if p in ("", script_dir, cwd):
-            removed.append(p)
-            sys.path.remove(p)
-
-    try:
-        import importlib
-        return importlib.import_module(module_name)
-    finally:
-        for p in reversed(removed):
-            if p not in sys.path:
-                sys.path.insert(0, p)
-
-
-class SimpleSerialPort:
-    """Minimal serial port wrapper for CLI testing."""
-    
-    def __init__(self, port: str, baudrate: int = 9600) -> None:
-        self._port_name = port
-        self._baudrate = baudrate
-        self._port = None
-        self._read_thread: threading.Thread | None = None
-        self._read_queue: queue.Queue[str] = queue.Queue(maxsize=65536)
-        self._stop_event = threading.Event()
-    
-    def open(self) -> bool:
-        """Open the serial port."""
-        try:
-            serial = _import_external_module("serial")
-            self._port = serial.Serial(
-                port=self._port_name,
-                baudrate=self._baudrate,
-                timeout=0.1,
-            )
-            self._stop_event.clear()
-            self._read_thread = threading.Thread(target=self._read_loop, daemon=True)
-            self._read_thread.start()
-            print(f"✓ Connected to {self._port_name} at {self._baudrate} baud")
-            return True
-        except Exception as e:
-            print(f"✗ Failed to open {self._port_name}: {e}", file=sys.stderr)
-            return False
-    
-    def close(self) -> None:
-        """Close the serial port."""
-        self._stop_event.set()
-        if self._read_thread:
-            self._read_thread.join(timeout=1.0)
-        if self._port:
-            try:
-                self._port.close()
-            except Exception:
-                pass
-    
-    def write(self, data: str) -> None:
-        """Write data to the serial port."""
-        if self._port:
-            try:
-                self._port.write(data.encode("ascii", errors="ignore"))
-            except Exception as e:
-                print(f"✗ Write error: {e}", file=sys.stderr)
-    
-    def read_char(self, timeout: float = 1.0) -> str | None:
-        """Read a single character from the serial port."""
-        try:
-            return self._read_queue.get(timeout=timeout)
-        except queue.Empty:
-            return None
-    
-    def _read_loop(self) -> None:
-        """Background thread that reads from serial port."""
-        while not self._stop_event.is_set():
-            try:
-                if self._port and self._port.in_waiting:
-                    data = self._port.read(self._port.in_waiting)
-                    for b in data:
-                        try:
-                            self._read_queue.put_nowait(chr(b))
-                        except queue.Full:
-                            break
-                else:
-                    time.sleep(0.01)
-            except Exception:
-                time.sleep(0.01)
+HELP_TEXT = """Comandos locais:
+  ant           seleciona antena (referencia fria)
+  cal           injeta sinal de calibracao
+  hot           carga quente (Texcess)
+  warm          carga morna (Texcess-6dB)
+  ns-on         liga a fonte de ruido
+  ns-off        desliga a fonte de ruido
+  status        mostra o estado rastreado pelo software
+  version       consulta a versao do firmware (-v)
+  firmware-help lista os comandos conhecidos pelo firmware (-h)
+  cycle         executa o ciclo Tcold/Thot padrao
+  raw <texto>   envia o texto cru para a placa
+  help          esta ajuda
+  quit          sai (devolve a unidade ao modo observacao)"""
 
 
 def _logger(level: int, msg: str, extra: object | None) -> None:
-    """Simple logging function."""
-    prefixes = {0: "✗", 1: "ℹ", 2: "→"}
-    prefix = prefixes.get(level, "?")
+    """Print a log line the same way the rest of the CalU tooling does."""
+    prefix = {0: "✗", 1: "ℹ", 2: "→"}.get(level, "?")
     if extra is None:
         print(f"{prefix} {msg}")
+        return
+    try:
+        print(f"{prefix} {msg % extra}")
+    except (TypeError, ValueError):
+        print(f"{prefix} {msg} {extra}")
+
+
+def _print_ports(ports: list[dict[str, str]]) -> None:
+    """Render the port inventory, preferring the stable by-id path."""
+    if not ports:
+        print("Nenhuma porta serial encontrada.")
+        print("Verifique o cabo USB e o driver (dialout/udev).")
+        return
+    print("Portas seriais:")
+    for port in ports:
+        stable = port["by_id"] or "(sem by-id)"
+        print(f"  {port['device']:<20} {stable}")
+        print(f"      {port['description']}  [{port['hwid']}]")
+
+
+def _safe_state(controller: CalibrationController) -> None:
+    """Leave the unit in observation: noise source off and antenna selected."""
+    controller.disable_noise_source()
+    controller.select_antenna()
+    _logger(1, "Unidade devolvida ao modo observacao", None)
+
+
+def _print_status(controller: CalibrationController) -> None:
+    """Print the state tracked in software (the firmware reports none)."""
+    print(f"  fonte ativa : {controller.active_source_name}")
+    print(f"  fonte ruido : {'ON' if controller.is_noise_enabled() else 'OFF'}")
+    print("  (estado rastreado no host; o firmware nao responde a comandos de rele)")
+
+
+def _run_cycle(
+    controller: CalibrationController, cold_sec: float, hot_sec: float
+) -> None:
+    """Execute the standard Tcold/Thot cycle and report the outcome."""
+    _logger(
+        1,
+        f"Ciclo: {cold_sec:.1f} s de antena (Tcold) e {hot_sec:.1f} s de ruido (Thot)",
+        None,
+    )
+    sequence = CalibrationSequence(controller, _logger)
+    if sequence.run_standard_cycle(cold_sec=cold_sec, hot_sec=hot_sec):
+        print("✓ Ciclo concluido")
     else:
+        print("✗ Ciclo interrompido; verifique a unidade")
+
+
+def _dispatch(
+    linear: str,
+    controller: CalibrationController,
+    cold_sec: float,
+    hot_sec: float,
+) -> bool:
+    """Run one interactive command; return False when the loop must stop."""
+    if linear in ("quit", "exit", "q"):
+        return False
+    if linear == "help":
+        print("\n" + HELP_TEXT + "\n")
+        return True
+    if linear == "status":
+        _print_status(controller)
+        return True
+    if linear == "version":
+        version = controller.get_version()
+        print(f"  {version}" if version else "✗ sem resposta a -v")
+        return True
+    if linear == "firmware-help":
+        text = controller.get_help()
+        print(text if text else "✗ sem resposta a -h")
+        return True
+    if linear == "cycle":
+        _run_cycle(controller, cold_sec, hot_sec)
+        return True
+    if linear.startswith("raw "):
+        controller.send_raw(linear[4:].strip())
+        return True
+
+    actions = {
+        "ant": controller.select_antenna,
+        "cal": controller.inject_calibration,
+        "hot": controller.inject_hot_load,
+        "warm": controller.inject_warm_load,
+        "ns-on": controller.enable_noise_source,
+        "ns-off": controller.disable_noise_source,
+    }
+    action = actions.get(linear)
+    if action is None:
+        print(f"? comando desconhecido: {linear}")
+        return True
+    if not action():
+        print("✗ falha ao enviar o comando")
+    return True
+
+
+def _interactive(
+    controller: CalibrationController,
+    cold_sec: float,
+    hot_sec: float,
+) -> None:
+    """Read commands from the terminal until EOF, quit or Ctrl+C."""
+    while True:
         try:
-            print(f"{prefix} {msg % extra}")
-        except (TypeError, ValueError):
-            print(f"{prefix} {msg} {extra}")
+            entry = input("> ").strip()
+        except EOFError:
+            break
+        except KeyboardInterrupt:
+            print()
+            break
+        if not entry:
+            continue
+        if not _dispatch(entry.lower(), controller, cold_sec, hot_sec):
+            break
 
 
-def main() -> int:
-    """Main CLI entry point."""
-    from .calibration_controller import CalibrationController
-    
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    """Parse the command line arguments."""
     parser = argparse.ArgumentParser(
-        description="Calibration Unit (CalU) CLI for D25 serial interface"
+        description="CLI da unidade de calibracao (CalU) via cabo D25",
     )
     parser.add_argument(
         "port",
-        help="Serial port (e.g., /dev/ttyUSB0 or COM3)"
+        nargs="?",
+        help="porta serial (prefira /dev/serial/by-id/...); omitida lista as portas",
     )
     parser.add_argument(
-        "--baudrate",
-        type=int,
-        default=9600,
-        help="Serial baudrate (default: 9600)"
+        "--baudrate", type=int, default=9600, help="baudrate (padrao: 9600)"
     )
-    
-    args = parser.parse_args()
-    
-    # Open serial connection
-    serial_port = SimpleSerialPort(args.port, args.baudrate)
-    if not serial_port.open():
+    parser.add_argument(
+        "--settle",
+        type=float,
+        default=2.0,
+        help="espera apos abrir a porta, em segundos (reset por DTR; padrao: 2.0)",
+    )
+    parser.add_argument(
+        "--list", action="store_true", help="apenas listar as portas e sair"
+    )
+    parser.add_argument(
+        "--all-ports",
+        action="store_true",
+        help="incluir UARTs da placa-mae na listagem",
+    )
+    parser.add_argument(
+        "--no-safe-state",
+        action="store_true",
+        help="nao devolver a unidade ao modo observacao ao sair",
+    )
+    parser.add_argument(
+        "--cold-second", type=float, default=10.0, help="duracao de Tcold no ciclo"
+    )
+    parser.add_argument(
+        "--hot-second", type=float, default=10.0, help="duracao de Thot no ciclo"
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point for ``python -m callisto.calibration_cli``."""
+    args = _parse_args(argv)
+
+    if args.list or not args.port:
+        _print_ports(list_serial_ports(include_all=args.all_ports))
+        return 0 if args.list else 2
+
+    transport = SyncSerialTransport(
+        args.port, baudrate=args.baudrate, settle=args.settle
+    )
+    try:
+        transport.open()
+    except SerialPortError as exc:
+        print(f"✗ {exc}", file=sys.stderr)
+        print(
+            "  Se a porta estiver em uso, pare o daemon antes de abrir.",
+            file=sys.stderr,
+        )
         return 1
-    
-    # Create controller
+
     controller = CalibrationController(
-        write_callback=serial_port.write,
-        read_callback=serial_port.read_char,
+        write_callback=transport.write,
+        read_callback=transport.read_char,
         logger=_logger,
     )
-    
-    # Print welcome message
-    print("\nCalibration Unit CLI - Type 'help' for commands, 'quit' to exit\n")
-    
+    print(f"✓ {args.port} aberto em {args.baudrate} baud")
+    print("  Digite 'help' para a lista de comandos, 'quit' para sair.\n")
+
     try:
-        # Query version and help
-        print("Querying firmware version...")
         version = controller.get_version()
         if version:
-            print(f"  {version}\n")
-        
-        # Interactive command loop
-        while True:
-            try:
-                cmd = input("> ").strip().lower()
-            except EOFError:
-                break
-            except KeyboardInterrupt:
-                print()
-                break
-            
-            if not cmd:
-                continue
-            
-            if cmd == "quit":
-                break
-            
-            if cmd == "help":
-                print("\nAvailable commands:")
-                print("  ant           - Switch to antenna (cold reference)")
-                print("  cal           - Inject calibration signal")
-                print("  hot           - Inject hot load (Texcess)")
-                print("  warm          - Inject warm load (Texcess-6dB)")
-                print("  ns-on         - Enable noise source")
-                print("  ns-off        - Disable noise source")
-                print("  status        - Show current status")
-                print("  version       - Query firmware version")
-                print("  calibrate-hot - Run full hot-load calibration")
-                print("  quit          - Exit this program\n")
-                continue
-            
-            if cmd == "ant":
-                controller.select_antenna()
-                continue
-            
-            if cmd == "cal":
-                controller.inject_calibration()
-                continue
-            
-            if cmd == "hot":
-                controller.inject_hot_load()
-                continue
-            
-            if cmd == "warm":
-                controller.inject_warm_load()
-                continue
-            
-            if cmd == "ns-on":
-                controller.enable_noise_source()
-                continue
-            
-            if cmd == "ns-off":
-                controller.disable_noise_source()
-                continue
-            
-            if cmd == "status":
-                noise_state = "ON" if controller.is_noise_enabled() else "OFF"
-                print(f"Noise source: {noise_state}")
-                continue
-            
-            if cmd == "version":
-                version = controller.get_version()
-                if version:
-                    print(f"  {version}")
-                continue
-            
-            if cmd == "calibrate-hot":
-                print("Running calibration sequence (10s per phase)...")
-                from .calibration_controller import CalibrationSequence
-                seq = CalibrationSequence(controller, _logger)
-                if seq.calibrate_with_hot_load(duration_sec=1.0):
-                    print("✓ Calibration complete")
-                else:
-                    print("✗ Calibration failed")
-                continue
-            
-            print(f"? Unknown command: {cmd}")
-    
+            print(f"  firmware: {version}\n")
+        else:
+            print("  ✗ sem resposta a -v: porta, baud ou firmware errado.")
+            print("    Rode 'rescue/calu_restore.py identify' para diagnosticar.\n")
+        _interactive(controller, args.cold_second, args.hot_second)
     finally:
-        serial_port.close()
-        print("\n✓ Disconnected")
-    
+        if not args.no_safe_state:
+            _safe_state(controller)
+        transport.close()
+        print("✓ porta fechada")
     return 0
 
 

@@ -4,16 +4,19 @@ Frequency table loader for Callisto receivers.
 
 This module parses legacy ``frq*.cfg`` files and exposes a simple
 ``load_frequencies`` helper that returns the per-channel centre
-frequencies in MHz. It keeps file-format concerns close to the
-application layer while the domain model remains agnostic.
+frequencies in MHz, plus ``load_frequency_program`` for the tuning
+metadata. When the file declares an ``[external_lo]`` the channels are
+intermediate frequencies (IF) and ``FrequencyProgram.sky_frequencies()``
+converts them to the received frequencies (RF) with ``|LO - IF|``.
 
 Copyright BINGO Collaboration
-Last modified: 2026-02-24
+Last modified: 2026-11-27
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable
 
@@ -98,4 +101,109 @@ def load_frequencies(path: str) -> list[float]:
         return load_frequencies_from_lines(f.readlines())
 
 
-__all__ = ["load_frequencies", "load_frequencies_from_lines"]
+@dataclass(frozen=True)
+class FrequencyProgram:
+    """Frequency program together with its tuning metadata.
+
+    ``channels`` keeps the values exactly as written in the file: with an
+    external local oscillator they are intermediate frequencies (IF),
+    otherwise they are already the received frequencies (RF).
+    """
+
+    channels: list[float] = field(default_factory=list)
+    external_lo_mhz: float = 0.0
+    measurements_per_sweep: int = 0
+    sweeps_per_second: int = 0
+    testpoint: int = 0
+
+    def tuning_frequencies(self) -> list[float]:
+        """Frequencies the receiver tuner must be set to (IF when LO set).
+
+        The file lists the received (sky) frequencies. With a high-side
+        local oscillator the tuner works on the intermediate band, so the
+        tuning value is ``|LO - RF|``; without one the values are used
+        unchanged. Example: LO 1760 MHz and sky 900 MHz -> tuner 860 MHz,
+        which matches the channel programme stored in the receiver EEPROM.
+        """
+
+        if self.external_lo_mhz > 0.0:
+            return [abs(self.external_lo_mhz - f) for f in self.channels]
+        return list(self.channels)
+
+
+def _parse_meta_int(value: str) -> int:
+    """Parse an integer meta field, tolerating inline comments."""
+
+    text = _strip_inline_comment(value)
+    try:
+        return int(float(text))
+    except ValueError:
+        return 0
+
+
+def _parse_meta_float(value: str) -> float:
+    """Parse a float meta field, tolerating inline comments."""
+
+    text = _strip_inline_comment(value)
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def load_frequency_program_from_lines(lines: Iterable[str]) -> FrequencyProgram:
+    """Parse a ``frq*.cfg`` file into channels plus tuning metadata."""
+
+    raw = list(lines)
+    channels = load_frequencies_from_lines(raw)
+    meta: dict[str, str] = {}
+    for line in raw:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("//") or stripped.startswith("#"):
+            continue
+        m = _PAIR_RE.match(stripped)
+        if not m:
+            continue
+        key = m.group("key").strip().lower()
+        if key in (
+            "external_lo",
+            "number_of_measurements_per_sweep",
+            "number_of_sweeps_per_second",
+            "on_line_testpoint_number",
+        ):
+            meta[key] = m.group("value")
+
+    return FrequencyProgram(
+        channels=channels,
+        external_lo_mhz=_parse_meta_float(meta.get("external_lo", "0")),
+        measurements_per_sweep=_parse_meta_int(
+            meta.get("number_of_measurements_per_sweep", "0")
+        ),
+        sweeps_per_second=_parse_meta_int(
+            meta.get("number_of_sweeps_per_second", "0")
+        ),
+        testpoint=_parse_meta_int(meta.get("on_line_testpoint_number", "0")),
+    )
+
+
+def load_frequency_program(path: str) -> FrequencyProgram:
+    """Load channels and metadata from a ``frq*.cfg`` file.
+
+    A missing file yields an empty program so callers can fall back to
+    synthetic channel indices.
+    """
+
+    path_obj = Path(path)
+    if not path_obj.is_file():
+        return FrequencyProgram()
+    with open(path_obj, "r", encoding="utf-8") as f:
+        return load_frequency_program_from_lines(f.readlines())
+
+
+__all__ = [
+    "FrequencyProgram",
+    "load_frequencies",
+    "load_frequencies_from_lines",
+    "load_frequency_program",
+    "load_frequency_program_from_lines",
+]

@@ -17,7 +17,7 @@ Last modified: 2026-02-24
 from __future__ import annotations
 
 import json
-from typing import Any, Optional
+from typing import Any
 
 
 class ZmqPublisher:
@@ -39,6 +39,12 @@ class ZmqPublisher:
         self._zmq = None
         self._ctx = None
         self._sock = None
+        self._last_error: str | None = None
+
+    @property
+    def last_error(self) -> str | None:
+        """Reason of the last failed :meth:`start`, if any."""
+        return self._last_error
 
     def start(self) -> bool:
         if self._sock is not None:
@@ -55,8 +61,12 @@ class ZmqPublisher:
             else:
                 sock.connect(self._endpoint)
             self._sock = sock
+            self._last_error = None
             return True
-        except Exception:  # pragma: no cover - depends on env
+        except Exception as exc:  # pragma: no cover - depends on env
+            # Store the cause: callers only see a boolean and would otherwise
+            # report an indistinguishable "pyzmq missing or bind failed".
+            self._last_error = f"{type(exc).__name__}: {exc}"
             self.stop()
             return False
 
@@ -68,8 +78,8 @@ class ZmqPublisher:
             pass
         self._sock = None
 
-    # LB:COMMENT::Ainda vamos discutir o formato exato do frame, e implementar em jsonschema ou algo assim, mas a ideia geral é que seja algo como:
-    # {
+    # O formato do frame ainda é provisório (schema ``callisto-zmq-1``); a
+    # ideia é formalizá-lo em JSON Schema no futuro.
     def publish_frame(
         self,
         *,
@@ -80,7 +90,7 @@ class ZmqPublisher:
         matrix,  # numpy ndarray
         freqs_mhz,  # numpy ndarray
         timestamps_us,  # numpy ndarray
-        extra_meta: Optional[dict[str, Any]] = None,
+        extra_meta: dict[str, Any] | None = None,
     ) -> None:
         if self._sock is None:
             return
