@@ -82,9 +82,11 @@ def test_overview_once_acquires_and_saves_hdf5(tmp_path: Path) -> None:
             100.125,
             100.1875,
         ]
-        assert group["data"][0].tolist() == [10.0, 10.0, 10.0, 10.0]
+        # 10 dígitos -> 10 * (10 mV / 25,4 mV/dB) = 3,937 dB
+        assert group["data"][0].tolist() == pytest.approx([3.937008] * 4, rel=1e-6)
         assert group["time"].shape == (1,)
-        assert group.attrs["COLUMNS"] == "frequency_mhz,amplitude"
+        assert group.attrs["COLUMNS"] == "frequency_mhz,power_db"
+        assert group.attrs["BUNIT"] == "dB"
 
     assert backend.started == 1
     assert backend.stopped == 1
@@ -118,6 +120,46 @@ def test_overview_continuous_runs_requested_cycles(tmp_path: Path) -> None:
     with h5py.File(files[0], "r") as handle:
         data = handle["beam_0/band_1/astronomy_data/data"]
         assert data.shape == (2, 3)
+
+
+def test_overview_axis_uses_external_lo_1760(tmp_path: Path) -> None:
+    """Com LO externo de 1760 MHz o eixo do OVS passa para a RF do céu."""
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    frq = tmp_path / "frq_test.cfg"
+    frq.write_text(
+        "[external_lo]=1760.000000\n"
+        "[number_of_measurements_per_sweep]=4\n"
+        "[0001]=0900.000,0\n"
+        "[0002]=0901.000,0\n"
+        "[0003]=0902.000,0\n"
+        "[0004]=0903.000,0\n",
+        encoding="utf-8",
+    )
+
+    backend = _FakeSerial(nchan=4, value=0x0A)
+    cfg = Config(
+        datadir=str(tmp_path / "data"),
+        ovsdir=str(tmp_path / "ovs"),
+        filetime=60,
+        frqfile=str(frq),
+        overview_start_mhz=45.0,
+        overview_channels=4,
+    )
+    daemon = _PythonDaemon(
+        cfg, schedule=[], base_dir=str(tmp_path), serial_backend=backend
+    )
+
+    daemon.overview_once()
+
+    files = sorted((tmp_path / "ovs").glob("OVS_*.h5"))
+    assert files
+    with h5py.File(files[0], "r") as handle:
+        freqs = handle["beam_0/band_1/astronomy_data/frequency"][:].tolist()
+    # tuner 45 / 45,0625 / 45,125 / 45,1875 MHz -> RF 1715 / 1714,9375 / ...
+    assert freqs == pytest.approx([1715.0, 1714.9375, 1714.875, 1714.8125])
 
 
 def test_overview_returns_empty_without_handshake(tmp_path: Path) -> None:

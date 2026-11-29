@@ -145,7 +145,9 @@ Marcadores em `tests/hardware/`; ver `tests/hardware/README.md`.
       Medido: `M2` ≈ 2,95 ms/canal, `M1` ≈ 1,96 ms/canal — o máximo real com
       400 canais é ~1,28 Hz, então 2 Hz não é atingível neste firmware.
 - [ ] Faixa calibrada 1300–1715 MHz — requer instrumentação de RF; registrar
-      como evidência de bancada.
+      como evidência de bancada. O eixo do spectral overview já cobre
+      1715–895 MHz com o LO de 1760 MHz (ver auditoria §2.16), mas a
+      **calibração absoluta em dB** (`power_offset_db`) segue indefinida.
 
 
       - code quality

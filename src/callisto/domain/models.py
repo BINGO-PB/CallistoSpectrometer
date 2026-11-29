@@ -74,7 +74,7 @@ class Config(BaseModel):
     instrument: str = "CALLISTO"
     output_format: str = "fits"
     # Quando verdadeiro, dados e spectral overview vão para o MESMO arquivo
-    # HDF5 (grupos /DATA… e /OVERVIEW…), com rotação comum.
+    # HDF5 (beam_0/band_0 e beam_0/band_1), com rotação comum.
     unified_hdf5: bool = False
     # Grava o buffer HDF5 a cada N sweeps (salvamento em blocos).
     hdf5_flush_every: int = 10
@@ -98,6 +98,11 @@ class Config(BaseModel):
     low_band: float = 171.0
     mid_band: float = 450.0
     detector_sens: float = 25.4
+
+    # Calibração de potência: os dígitos do ADC são gravados em dB.
+    # P[dB] = digits * (adc_mv_per_count / detector_sens) + power_offset_db
+    adc_mv_per_count: float = 10.0
+    power_offset_db: float = 0.0
 
     # Spectral overview (measurement mode 8): varredura de banda completa.
     overview_start_mhz: float = 45.0

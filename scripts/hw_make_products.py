@@ -35,7 +35,10 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT / "src"))
 
-from callisto.application.frequencies import load_frequency_program  # noqa: E402
+from callisto.application.frequencies import (  # noqa: E402
+    load_frequency_program,
+    sky_frequencies,
+)
 from callisto.domain import Config, OVSItem  # noqa: E402
 from callisto.infrastructure.writers import DataWriterEngine  # noqa: E402
 from callisto.logging_utils import logprintf  # noqa: E402
@@ -121,6 +124,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--ovs-f0", type=float, default=45.0)
     parser.add_argument("--ovs-step", type=float, default=0.0625)
+    parser.add_argument(
+        "--ovs-lo",
+        type=float,
+        default=None,
+        help="LO externo (MHz) que converte o eixo do OVS em RF "
+        "(default: o [external_lo] do frqfile)",
+    )
     parser.add_argument("--formats", default="fits,hdf5")
     args = parser.parse_args(argv)
 
@@ -136,6 +146,7 @@ def main(argv: list[str] | None = None) -> int:
     if not freqs:
         print("❌ tabela de frequências vazia", file=sys.stderr)
         return 1
+    ovs_lo = args.ovs_lo if args.ovs_lo is not None else program.external_lo_mhz
 
     out = Path(args.output).resolve() if args.output else source
     data_dir = out
@@ -151,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
         "sweeps": len(raw) // len(freqs),
         "n_channels": len(freqs),
         "ovs_files": len(_ovs_files(source)) if campaign else 0,
+        "ovs_lo_mhz": ovs_lo,
+        "power_unit": "dB",
         "files": {},
     }
 
@@ -180,9 +193,14 @@ def main(argv: list[str] | None = None) -> int:
         if campaign and fmt in ("hdf5", "both"):
             for index, path in enumerate(_ovs_files(source)):
                 values = path.read_bytes()
+                tuner = [
+                    args.ovs_f0 + position * args.ovs_step
+                    for position in range(len(values))
+                ]
+                ovs_freqs = sky_frequencies(tuner, ovs_lo)
                 points = [
-                    OVSItem(freq=args.ovs_f0 + i * args.ovs_step, value=int(v))
-                    for i, v in enumerate(values)
+                    OVSItem(freq=ovs_freqs[position], value=int(value))
+                    for position, value in enumerate(values)
                 ]
                 engine.save_overview_hdf5(points, int(created.timestamp()) + index + 1)
 

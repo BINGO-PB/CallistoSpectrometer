@@ -131,6 +131,23 @@ class FrequencyProgram:
         return list(self.channels)
 
 
+def sky_frequencies(
+    tuner_mhz: Iterable[float], external_lo_mhz: float = 0.0
+) -> list[float]:
+    """Frequências de céu (RF) a partir das frequências do tuner (IF).
+
+    Inverso de :meth:`FrequencyProgram.tuning_frequencies`: com oscilador
+    local alto, ``RF = |LO - tuner|``; sem LO declarado o valor do tuner já é
+    a frequência recebida. Exemplo (LO 1760 MHz, varredura do spectral
+    overview a partir de 45 MHz): ``tuner = 45 MHz -> RF = 1715 MHz``.
+    """
+
+    lo = float(external_lo_mhz or 0.0)
+    if lo > 0.0:
+        return [abs(lo - float(t)) for t in tuner_mhz]
+    return [float(t) for t in tuner_mhz]
+
+
 def _parse_meta_int(value: str) -> int:
     """Parse an integer meta field, tolerating inline comments."""
 
@@ -179,9 +196,7 @@ def load_frequency_program_from_lines(lines: Iterable[str]) -> FrequencyProgram:
         measurements_per_sweep=_parse_meta_int(
             meta.get("number_of_measurements_per_sweep", "0")
         ),
-        sweeps_per_second=_parse_meta_int(
-            meta.get("number_of_sweeps_per_second", "0")
-        ),
+        sweeps_per_second=_parse_meta_int(meta.get("number_of_sweeps_per_second", "0")),
         testpoint=_parse_meta_int(meta.get("on_line_testpoint_number", "0")),
     )
 

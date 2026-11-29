@@ -26,9 +26,9 @@
 
 	"BZERO": 0.0,
 	"BSCALE": 1.0,
-	"BUNIT": "digits",
-	"DATAMIN": 0,
-	"DATAMAX": 255,
+	"BUNIT": "dB",
+	"DATAMIN": 0.0,
+	"DATAMAX": 0.0,
 
 	"CRVAL1": 45923.0,
 	"CRPIX1": 0,

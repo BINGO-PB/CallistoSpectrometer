@@ -21,7 +21,7 @@ from collections.abc import Callable
 
 from .application import control as app_control
 from .application.config_loader import load_config, load_schedule_file
-from .application.frequencies import load_frequency_program
+from .application.frequencies import load_frequency_program, sky_frequencies
 from .application.verify import SerialBackend
 from .constants import (
     DATA_END,
@@ -696,6 +696,10 @@ class _PythonDaemon:
         nchan = max(1, int(getattr(self._cfg, "overview_channels", 13120) or 1))
         delay = max(1, int(getattr(self._cfg, "overview_delay_ms", 2) or 1))
 
+        # O sweep do overview é feito no tuner (IF). Garantir que o LO externo
+        # do programa de frequências esteja carregado antes de montar o eixo.
+        self._get_channel_frequencies()
+
         if not self._open_serial():
             return []
         try:
@@ -728,8 +732,21 @@ class _PythonDaemon:
                 )
                 return []
             step = 0.0625  # resolução do sintetizador (62.5 kHz)
+            tuner = [start + index * step for index in range(len(samples))]
+            freqs = sky_frequencies(tuner, self._external_lo_mhz)
+            if self._external_lo_mhz > 0.0:
+                logprintf(
+                    2,
+                    "Overview axis: tuner %.3f-%.3f MHz -> RF %.3f-%.3f MHz "
+                    "(LO %.3f MHz)",
+                    tuner[0],
+                    tuner[-1],
+                    freqs[0],
+                    freqs[-1],
+                    self._external_lo_mhz,
+                )
             return [
-                OVSItem(freq=start + index * step, value=int(value))
+                OVSItem(freq=freqs[index], value=int(value))
                 for index, value in enumerate(samples)
             ]
         except Exception as exc:  # pragma: no cover - defensive

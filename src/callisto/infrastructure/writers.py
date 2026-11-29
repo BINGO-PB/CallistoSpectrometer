@@ -19,6 +19,13 @@ from collections.abc import Callable
 from typing import Any
 
 from ..domain import Config, OVSItem
+from ..domain.power import POWER_UNIT, PowerScale
+
+#: dtype dos dados de ``beam_0/band_0`` no HDF5 (dB, 32 bits).
+BAND0_DTYPE = "f4"
+
+#: dtype dos dados de ``beam_0/band_1`` no HDF5 (dB, 32 bits).
+BAND1_DTYPE = "f4"
 
 
 class DataWriterEngine:
@@ -57,6 +64,9 @@ class DataWriterEngine:
         # Header/attribute templates loaded lazily from JSON docs.
         self._fits_header_template: dict[str, Any] | None = None
         self._hdf5_attrs_template: dict[str, Any] | None = None
+
+        # Escala de potência (dígitos do ADC -> dB).
+        self._power = PowerScale.from_config(config)
 
         self._zmq_pub: Any = None
         self._zmq_enabled = False
@@ -331,6 +341,24 @@ class DataWriterEngine:
 
         return matrix, np.array(freqs, dtype=np.float64), timestamps_us, timestamps_iso
 
+    def _raw_to_db(self, matrix):
+        """Converte dígitos do ADC em dB usando a escala de potência."""
+
+        np = importlib.import_module("numpy")
+        return np.asarray(self._power.apply(matrix.astype(np.float32)), dtype="f4")
+
+    def _power_header_cards(self) -> dict[str, float | str]:
+        """Cards que documentam a conversão dígitos -> dB no FITS."""
+
+        cards: dict[str, float | str] = {
+            "BUNIT": POWER_UNIT,
+            "DETSENS": float(self._config.detector_sens),
+            "ADCMV": float(getattr(self._config, "adc_mv_per_count", 10.0)),
+            "POWOFFS": float(getattr(self._config, "power_offset_db", 0.0) or 0.0),
+            "DBPERCNT": round(self._power.db_per_count, 6),
+        }
+        return cards
+
     def _fits_write_buffer(self, buf_bytes: bytes, ts_us: int) -> None:
         if not buf_bytes:
             return
@@ -341,6 +369,7 @@ class DataWriterEngine:
         matrix, freqs, timestamps_us, timestamps_iso = self._build_matrix_and_axes(
             buf_bytes, ts_us
         )
+        matrix = self._raw_to_db(matrix)
         end_ts_us = int(timestamps_us[-1]) if timestamps_us.size else int(ts_us)
 
         path = self._fits_current_path
@@ -353,6 +382,11 @@ class DataWriterEngine:
         self._fits_seq += 1
         hdr = self._fits_prepare_header(ts_us, end_ts_us)
         hdr["EXTNAME"] = extname
+        # Os dados vão em dB (float32): atualiza unidade e faixa efetiva.
+        for key, value in self._power_header_cards().items():
+            hdr[key] = value
+        hdr["DATAMIN"] = float(matrix.min()) if matrix.size else 0.0
+        hdr["DATAMAX"] = float(matrix.max()) if matrix.size else 0.0
 
         freq_hdu = self._astropy_fits.BinTableHDU.from_columns(
             [
@@ -398,7 +432,24 @@ class DataWriterEngine:
 
         np = importlib.import_module("numpy")
         grp = h5f.require_group(f"beam_0/{band}/astronomy_data")
-        if "data" not in grp:
+        if "data" in grp:
+            # Um arquivo gerado por versão anterior (digits, uint8) não aceita
+            # o append em dB: avisa e deixa o chamador pular a gravação.
+            have = grp["data"].dtype
+            want = np.dtype(dtype)
+            if have != want or int(grp["data"].shape[1]) != int(nchan):
+                self._logger(
+                    0,
+                    "HDF5 %s incompatível (data %s x %d canais; esperado %s x %d); "
+                    "append ignorado",
+                    band,
+                    have,
+                    int(grp["data"].shape[1]),
+                    want,
+                    int(nchan),
+                )
+                return None
+        else:
             grp.create_dataset(
                 "data",
                 shape=(0, nchan),
@@ -423,6 +474,7 @@ class DataWriterEngine:
         grp.attrs.setdefault("BAND", band)
         grp.attrs.setdefault("NCHAN", int(nchan))
         grp.attrs.setdefault("TIME_UNIT", "unix_s")
+        grp.attrs.setdefault("BUNIT", POWER_UNIT)
         return grp
 
     def _append_rows(self, grp, rows, times) -> int:
@@ -452,6 +504,14 @@ class DataWriterEngine:
                 h5f.attrs[key] = value
             except Exception:  # pragma: no cover - defensive
                 pass
+        # Unidade dos dados e a conversão usada (dígitos do ADC -> dB).
+        h5f.attrs["BUNIT"] = POWER_UNIT
+        h5f.attrs["DB_PER_COUNT"] = round(self._power.db_per_count, 6)
+        h5f.attrs["POWER_OFFSET_DB"] = round(self._power.offset_db, 6)
+        h5f.attrs["DETECTOR_SENS"] = float(self._config.detector_sens)
+        h5f.attrs["ADC_MV_PER_COUNT"] = float(
+            getattr(self._config, "adc_mv_per_count", 10.0)
+        )
         h5f.attrs["STATE"] = "open"
         h5f.attrs["CREATED_UTC"] = self._utc_iso_from_us(ts_us)
 
@@ -503,7 +563,7 @@ class DataWriterEngine:
         with self._h5py.File(path, "a", libver="latest") as h5f:
             self._hdf5_attrs_ensure(h5f, ts_us)
             if "beam_0/band_0/astronomy_data" not in h5f:
-                self._ensure_astronomy(h5f, "band_0", nchan, "u1", freqs)
+                self._ensure_astronomy(h5f, "band_0", nchan, BAND0_DTYPE, freqs)
             recovered = self.recover_astronomy(h5f)
             if recovered:
                 self._logger(1, "HDF5 recovered bands: %s", recovered)
@@ -531,7 +591,11 @@ class DataWriterEngine:
         freqs = self._get_channel_frequencies()
         with self._h5py.File(path, "a", libver="latest") as h5f:
             self._hdf5_attrs_ensure(h5f, first_us)
-            grp = self._ensure_astronomy(h5f, "band_0", int(rows.shape[1]), "u1", freqs)
+            grp = self._ensure_astronomy(
+                h5f, "band_0", int(rows.shape[1]), BAND0_DTYPE, freqs
+            )
+            if grp is None:
+                return
             self.recover_astronomy(h5f)
             self._append_rows(grp, rows, times)
             h5f.flush()
@@ -565,7 +629,7 @@ class DataWriterEngine:
             buf_bytes, ts_us
         )
         times = np.asarray(timestamps_us, dtype="f8") / 1_000_000.0
-        self._hdf5_pending.append(np.asarray(matrix, dtype="u1"))
+        self._hdf5_pending.append(self._raw_to_db(matrix))
         self._hdf5_pending_times.extend(float(value) for value in times)
         every = max(1, int(getattr(self._config, "hdf5_flush_every", 10) or 10))
         if len(self._hdf5_pending) >= every:
@@ -588,6 +652,10 @@ class DataWriterEngine:
                     extra_meta={
                         "filetime": int(self._config.filetime),
                         "output_format": str(self._config.output_format),
+                        # o payload segue em dígitos brutos; os arquivos vão em dB
+                        "unit": "counts",
+                        "db_per_count": round(self._power.db_per_count, 6),
+                        "power_offset_db": round(self._power.offset_db, 6),
                     },
                 )
             except Exception as e:  # pragma: no cover - defensive
@@ -649,14 +717,21 @@ class DataWriterEngine:
             return
 
         freqs = np.asarray([float(p.freq) for p in points], dtype="f8")
-        row = np.asarray([[float(p.value) for p in points]], dtype="f8")
+        row = self._raw_to_db(
+            np.asarray([[float(p.value) for p in points]], dtype=np.float32)
+        )
         times = np.asarray([float(ts_epoch)], dtype="f8")
 
         with self._h5py.File(path, "a", libver="latest") as h5f:
             self._hdf5_attrs_ensure(h5f, ts_us)
-            grp = self._ensure_astronomy(h5f, "band_1", int(row.shape[1]), "f8", freqs)
+            grp = self._ensure_astronomy(
+                h5f, "band_1", int(row.shape[1]), BAND1_DTYPE, freqs
+            )
+            if grp is None:
+                return
             grp.attrs["LAYOUT"] = "overview"
-            grp.attrs["COLUMNS"] = "frequency_mhz,amplitude"
+            grp.attrs["COLUMNS"] = "frequency_mhz,power_db"
+            grp.attrs["BUNIT"] = POWER_UNIT
             self.recover_astronomy(h5f)
             self._append_rows(grp, row, times)
             h5f.flush()

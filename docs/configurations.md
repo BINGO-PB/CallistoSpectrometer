@@ -59,6 +59,8 @@
 [chargepump]=1 # charge pump: 0=false=off, 1=true=on=default
 [agclevel]=150 # PWM level for tuner AGC 50...255, default 120
 [detector_sens]=25.4 # detector sensitivity mV/dB, default 25.4
+[adc_mv_per_count]=10.0 # passo do ADC em mV por dígito (8 bits, fundo de escala 2,55 V)
+[power_offset_db]=0.0 # offset aditivo em dB (calibração absoluta opcional)
 [autostart]=0
 [outputformat]=fits
 # ZMQ PUB (opcional): publicar frames para consumo externo (ex.: KUNLUN)
@@ -165,6 +167,12 @@ OBS_ALT =
 FRQFILE = FRG0021.CFG / name of the frequency file
 PWM_VAL = 120 / pwm-value to control tuner gain voltage
 END
+
+> **Nesta implementação** o `DATA00000` é gravado como `float32` em **dB**, e
+> não em *digits*: `BUNIT = 'dB'`, `DATAMIN`/`DATAMAX` calculados a partir dos
+> dados e os cards `DETSENS` (mV/dB), `ADCMV` (mV por dígito), `POWOFFS` (offset
+> em dB) e `DBPERCNT` (dB por dígito) documentam a conversão. Ver
+> `docs/overview_hdf5.md`, seção "Unidade dos dados: dB".
 
 
 

@@ -103,6 +103,8 @@ def _apply_cfg_pair(cfg: Config, key: str, value: str) -> Config:
         "chargepump": "chargepump",
         "agclevel": "agclevel",
         "detector_sens": "detector_sens",
+        "adc_mv_per_count": "adc_mv_per_count",
+        "power_offset_db": "power_offset_db",
         "autostart": "autostart",
         "outputformat": "output_format",
         "unified_hdf5": "unified_hdf5",

@@ -295,13 +295,52 @@ Produtos da campanha regenerados em `data/`:
 
 Testes: append em blocos e truncamento de cauda (134 no total).
 
+### 2.16 Potência em dB e eixo do overview com o LO de 1760 MHz
+
+Duas mudanças de contrato nos dados gravados:
+
+1. **Saída em dB.** O detector de vídeo tem sensibilidade nominal de
+   25,4 mV/dB; os dígitos de 8 bits do ADC passam a ser convertidos na
+   gravação:
+
+   $$P[\mathrm{dB}] = \mathrm{digits}\times\frac{\texttt{adc\_mv\_per\_count}}{\texttt{detector\_sens}} + \texttt{power\_offset\_db}$$
+
+   Novas chaves em `callisto.cfg` (ambas já previstas no modelo de
+   configuração): `[adc_mv_per_count]` (default `10.0` mV/dígito, ou seja
+   8 bits sobre 2,55 V) e `[power_offset_db]` (default `0.0`). Com os padrões
+   o passo é **0,3937 dB por dígito** e o fundo de escala fica em **≈ 100 dB**.
+   Consequências: `band_0/data` e `band_1/data` passam a `float32` e o
+   `DATA00000` do FITS a `float32` (`BITPIX=-32`) com `BUNIT='dB'`,
+   `DATAMIN`/`DATAMAX` calculados e os cards `DETSENS`, `ADCMV`, `POWOFFS`,
+   `DBPERCNT`. A escala fica também em `DB_PER_COUNT` (atributo do arquivo),
+   de modo que arquivos futuros possam ser reinterpretados. Arquivos antigos
+   (`uint8`) não recebem mais append: o writer detecta a incompatibilidade de
+   dtype, loga em nível 0 e não corrompe o arquivo.
+
+2. **Eixo do spectral overview.** O sweep do overview é feito no tuner
+   (45 → 864,94 MHz). Como o front-end usa um LO de **1760 MHz**, o eixo
+   gravado passa a ser a frequência de céu, `RF = |LO - tuner|` — o mesmo
+   critério já usado pelo programa de canais. Resultado: `band_1/frequency`
+   vai de **1715,0 MHz** (canal 0) a **895,06 MHz** (último canal), decrescente
+   em ordem de canal. Sem `[external_lo]` o eixo continua igual ao tuner.
+
+Campanha de 30 min refeita em `bingo02` (1819,6 s: 20 OVS + 96 sweeps +
+20 OVS) e produtos regenerados em dB:
+
+| Banda | `data` | `frequency` | faixa |
+|-------|--------|-------------|-------|
+| `band_0` | `(96, 400)` float32 | `(400,)` | 900,000–1292,562 MHz (60,63–85,43 dB) |
+| `band_1` | `(40, 13120)` float32 | `(13120,)` | 1715,0–895,06 MHz (70,87–87,40 dB) |
+
+Testes: 154 no total, incluindo `tests/unit/domain/test_power.py`, a escrita em
+dB nos dois backends e o eixo do OVS com `[external_lo]=1760`.
+
 ---
 
 ## 3. O que ficou pendente
 
 | Item | Motivo |
 |------|--------|
-| Fonte única de versão (1.0.0 vs 1.2.0) | decisão de empacotamento (versão dinâmica vs alinhamento manual) |
 | Reestruturação de `domain/`, `infrastructure/config|logger|servers`, `application/*controller` | refactor de risco; deve ir em PRs pequenos |
 | `settings.toml` | depende da decisão sobre `callisto.cfg` |
 | Comando TCP `get` | exige definir o formato de dados no protocolo |

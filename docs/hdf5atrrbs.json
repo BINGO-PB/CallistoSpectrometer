@@ -15,9 +15,9 @@
 
   "dataset_group_attributes": {
     "data": {
-      "BUNIT": "digits",
-      "DATAMIN": 0,
-      "DATAMAX": 255
+      "BUNIT": "dB",
+      "DB_PER_COUNT": 0.393701,
+      "POWER_OFFSET_DB": 0.0
     },
     "frequency": {
       "CTYPE2": "Frequency [MHz]",

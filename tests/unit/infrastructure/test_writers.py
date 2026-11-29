@@ -221,3 +221,121 @@ def test_fits_hdf5_init_failure_logs(monkeypatch, tmp_path) -> None:
     assert engine.hdf5_init() is False
     assert any("FITS dependency missing" in msg for _, msg in logs)
     assert any("HDF5 dependency missing" in msg for _, msg in logs)
+
+
+#: Passo de conversão com os padrões (10 mV/dígito, 25,4 mV/dB).
+DB_PER_COUNT = 10.0 / 25.4
+
+
+def test_fits_data_is_written_in_db(tmp_path) -> None:
+    """``DATA00000`` vai em float32, com ``BUNIT='dB'`` e a escala documentada."""
+
+    fits = pytest.importorskip("astropy.io.fits")
+    np = pytest.importorskip("numpy")
+
+    engine, _cfg, _ = _make_engine(tmp_path)
+    engine.write_data_buffer(bytes([0, 10, 154, 255]), 1_000_000)
+
+    path = Path(engine._fits_current_path)
+    with fits.open(path) as hdul:
+        hdu = hdul["DATA00000"]
+        # FITS é big-endian: >f4 é o float32 gravado no arquivo
+        assert hdu.data.dtype.kind == "f"
+        assert hdu.data.dtype.itemsize == 4
+        np.testing.assert_allclose(
+            hdu.data,
+            [[0.0, 10 * DB_PER_COUNT], [154 * DB_PER_COUNT, 255 * DB_PER_COUNT]],
+            rtol=1e-6,
+        )
+        header = hdu.header
+        assert header["BUNIT"] == "dB"
+        assert header["DETSENS"] == pytest.approx(25.4)
+        assert header["ADCMV"] == pytest.approx(10.0)
+        assert header["DBPERCNT"] == pytest.approx(DB_PER_COUNT, abs=1e-6)
+        assert header["DATAMIN"] == pytest.approx(0.0)
+        assert header["DATAMAX"] == pytest.approx(255 * DB_PER_COUNT, rel=1e-6)
+
+
+def test_hdf5_band0_is_float_db(tmp_path) -> None:
+    """``band_0/data`` fica em float32 (dB) com os atributos de calibração."""
+
+    h5py = pytest.importorskip("h5py")
+    np = pytest.importorskip("numpy")
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    engine.start_run(1_000_000)
+    engine.write_data_buffer(bytes([0, 10, 154, 255]), 1_000_000)
+    engine.close_run()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_0/astronomy_data"]
+        assert group["data"].dtype == "float32"
+        np.testing.assert_allclose(
+            group["data"][:],
+            [[0.0, 10 * DB_PER_COUNT], [154 * DB_PER_COUNT, 255 * DB_PER_COUNT]],
+            rtol=1e-6,
+        )
+        assert handle.attrs["BUNIT"] == "dB"
+        assert handle.attrs["DB_PER_COUNT"] == pytest.approx(DB_PER_COUNT, abs=1e-6)
+        assert handle.attrs["DETECTOR_SENS"] == pytest.approx(25.4)
+        assert handle.attrs["ADC_MV_PER_COUNT"] == pytest.approx(10.0)
+
+
+def test_overview_is_written_in_db(tmp_path) -> None:
+    """O spectral overview também vai em dB (``power_db``)."""
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    from callisto.domain import OVSItem
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.unified_hdf5 = True
+    engine.start_run(1_000_000)
+    engine.save_overview_hdf5(
+        [OVSItem(freq=10.0, value=50), OVSItem(freq=20.0, value=100)], 1
+    )
+    engine.close_run()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_1/astronomy_data"]
+        assert group["data"].dtype == "float32"
+        assert group["data"][0].tolist() == pytest.approx(
+            [50 * DB_PER_COUNT, 100 * DB_PER_COUNT], rel=1e-6
+        )
+        assert group.attrs["BUNIT"] == "dB"
+        assert group.attrs["COLUMNS"] == "frequency_mhz,power_db"
+
+
+def test_hdf5_rejects_legacy_uint8_dataset(tmp_path) -> None:
+    """Arquivo antigo (uint8) não recebe append em dB: loga e não corrompe."""
+
+    h5py = pytest.importorskip("h5py")
+    np = pytest.importorskip("numpy")
+
+    engine, cfg, logs = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.filetime = 86400
+    engine.start_run(1_000_000)
+    path = next(Path(cfg.datadir).glob("*.h5"))
+
+    # Rebaixa o dataset para uint8, simulando um arquivo de versão anterior.
+    with h5py.File(path, "a") as handle:
+        group = handle["beam_0/band_0/astronomy_data"]
+        del group["data"]
+        group.create_dataset(
+            "data", shape=(0, 2), maxshape=(None, 2), dtype="u1", chunks=(1, 2)
+        )
+
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 2_000_000)
+    engine.close_run()
+
+    with h5py.File(path, "r") as handle:
+        data = handle["beam_0/band_0/astronomy_data/data"]
+        assert data.dtype == np.dtype("u1")
+        assert data.shape[0] == 0, "append deve ser ignorado"
+    assert any("incompatível" in msg for _, msg in logs)
