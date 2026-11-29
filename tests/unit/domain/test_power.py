@@ -15,40 +15,65 @@ import pytest
 
 from callisto.domain import Config, PowerScale, counts_to_db, db_per_count, db_to_counts
 from callisto.domain.power import (
+    ADC_FULL_SCALE_COUNTS,
+    ADC_FULL_SCALE_MV,
     DEFAULT_ADC_MV_PER_COUNT,
     DEFAULT_DETECTOR_SENS_MV_PER_DB,
 )
 
+#: Passo documentado: Digits = (mV/2500) * 256 -> 9,765625 mV por dígito.
+DB_PER_COUNT = (2500.0 / 256.0) / 25.4
 
-def test_default_scale_is_about_0394_db_per_count() -> None:
-    """10 mV/dígito sobre 25,4 mV/dB resulta em ≈ 0,394 dB por dígito."""
+
+def test_adc_step_matches_the_reference_document() -> None:
+    """``Digits = (mV/2500)*256``: 128 dígitos = 1250 mV (meia escala)."""
+
+    assert ADC_FULL_SCALE_MV == pytest.approx(2500.0)
+    assert ADC_FULL_SCALE_COUNTS == 256
+    assert DEFAULT_ADC_MV_PER_COUNT == pytest.approx(9.765625)
+    assert 128 * DEFAULT_ADC_MV_PER_COUNT == pytest.approx(1250.0)
+
+
+def test_default_scale_is_about_0384_db_per_count() -> None:
+    """9,765625 mV/dígito sobre 25,4 mV/dB = 0,38447 dB por dígito."""
 
     scale = db_per_count(DEFAULT_DETECTOR_SENS_MV_PER_DB, DEFAULT_ADC_MV_PER_COUNT)
-    assert scale == pytest.approx(10.0 / 25.4)
-    assert scale == pytest.approx(0.3937008, abs=1e-7)
+    assert scale == pytest.approx(DB_PER_COUNT)
+    assert scale == pytest.approx(0.3844734, abs=1e-6)
 
 
-def test_full_scale_is_about_100_db() -> None:
-    """255 dígitos (fundo de escala de 8 bits) ficam em ≈ 100 dB."""
+def test_full_scale_is_about_98_db() -> None:
+    """256 dígitos (fundo de escala) ficam em ≈ 98,4 dB."""
 
-    scale = db_per_count(25.4, 10.0)
-    assert 255 * scale == pytest.approx(100.39, abs=0.01)
+    scale = db_per_count(25.4, 2500.0 / 256.0)
+    assert 256 * scale == pytest.approx(98.42, abs=0.01)
 
 
 def test_counts_to_db_and_back() -> None:
     values = [0, 10, 154, 217, 255]
-    db = counts_to_db(values, detector_sens_mv_per_db=25.4, adc_mv_per_count=10.0)
+    db = counts_to_db(
+        values,
+        detector_sens_mv_per_db=25.4,
+        adc_mv_per_count=DEFAULT_ADC_MV_PER_COUNT,
+    )
     assert db[0] == pytest.approx(0.0)
-    assert db[2] == pytest.approx(154 * 10.0 / 25.4)
-    back = db_to_counts(db, detector_sens_mv_per_db=25.4, adc_mv_per_count=10.0)
+    assert db[2] == pytest.approx(154 * DB_PER_COUNT)
+    back = db_to_counts(
+        db,
+        detector_sens_mv_per_db=25.4,
+        adc_mv_per_count=DEFAULT_ADC_MV_PER_COUNT,
+    )
     assert back == pytest.approx([float(v) for v in values])
 
 
 def test_offset_is_applied() -> None:
     db = counts_to_db(
-        10, detector_sens_mv_per_db=25.4, adc_mv_per_count=10.0, offset_db=-12.5
+        10,
+        detector_sens_mv_per_db=25.4,
+        adc_mv_per_count=DEFAULT_ADC_MV_PER_COUNT,
+        offset_db=-12.5,
     )
-    assert db == pytest.approx(10 * 10.0 / 25.4 - 12.5)
+    assert db == pytest.approx(10 * DB_PER_COUNT - 12.5)
 
 
 @pytest.mark.parametrize(
@@ -73,7 +98,7 @@ def test_scale_from_config_uses_config_keys() -> None:
 def test_config_defaults_match_the_nominal_sensitivity() -> None:
     cfg = Config()
     assert cfg.detector_sens == pytest.approx(25.4)
-    assert cfg.adc_mv_per_count == pytest.approx(10.0)
+    assert cfg.adc_mv_per_count == pytest.approx(9.765625)
     assert cfg.power_offset_db == pytest.approx(0.0)
     assert PowerScale.from_config(cfg).describe()["BUNIT"] == "dB"
 

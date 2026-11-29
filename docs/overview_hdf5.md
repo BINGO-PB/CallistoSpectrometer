@@ -35,12 +35,22 @@ $$
 | Chave | Default | Significado |
 |---|---|---|
 | `[detector_sens]` | `25.4` | sensibilidade do detector (mV/dB) |
-| `[adc_mv_per_count]` | `10.0` | passo do ADC (mV por dígito; 8 bits ≈ 2,55 V) |
+| `[adc_mv_per_count]` | `9.765625` | passo do ADC: `Digits = (mV/2500)*256` |
 | `[power_offset_db]` | `0.0` | offset aditivo (calibração absoluta) |
 
-Com os padrões o passo é ≈ **0,3937 dB por dígito** e o fundo de escala (255)
-fica em ≈ **100 dB**. A escala efetiva vai gravada como atributo
-(`DB_PER_COUNT`) para que os arquivos antigos possam ser reinterpretados.
+Com os padrões o passo é ≈ **0,38447 dB por dígito** e o fundo de escala
+(256 dígitos = 2500 mV) fica em ≈ **98,4 dB**. A escala efetiva vai gravada
+como atributo (`DB_PER_COUNT`) para que os arquivos antigos possam ser
+reinterpretados.
+
+Origem dos dois parâmetros (ver `docs/refs/`):
+
+- **passo do ADC** — `Reeve-Monstein_CallistoGainSetting_SARA.pdf`, seção da
+  figura 4: *"The log detector output in mV is converted into digits according
+  to: `Digits = (mV/2500) x 256`"*. Meia escala = 128 dígitos = 1250 mV, valor
+  recomendado para o fundo de céu (deixa margem para bursts solares).
+- **sensibilidade** — mesma referência, tabela NA-TEST: com PWM250 o detector
+  sai de 1884 mV (−95 dBm) para 2138 mV (−85 dBm), ou seja 25,4 mV/dB.
 
 ## Atributos
 

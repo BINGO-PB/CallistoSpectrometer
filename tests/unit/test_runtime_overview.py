@@ -82,8 +82,8 @@ def test_overview_once_acquires_and_saves_hdf5(tmp_path: Path) -> None:
             100.125,
             100.1875,
         ]
-        # 10 dígitos -> 10 * (10 mV / 25,4 mV/dB) = 3,937 dB
-        assert group["data"][0].tolist() == pytest.approx([3.937008] * 4, rel=1e-6)
+        # 10 dígitos -> 10 * (2500/256 mV) / 25,4 mV/dB = 3,845 dB
+        assert group["data"][0].tolist() == pytest.approx([3.844737] * 4, rel=1e-6)
         assert group["time"].shape == (1,)
         assert group.attrs["COLUMNS"] == "frequency_mhz,power_db"
         assert group.attrs["BUNIT"] == "dB"

@@ -2,15 +2,22 @@
 
 Arquivo: src/callisto/domain/power.py
 Descrição: Conversão entre os dígitos brutos do ADC do espectrômetro e a
-    potência em dB. O detector é um detector logarítmico cuja sensibilidade
-    nominal é ``detector_sens`` mV/dB; o ADC entrega 8 bits, com
+    potência em dB. O detector é um detector logarítmico (AD8307) cuja
+    sensibilidade nominal é ``detector_sens`` mV/dB; o ADC entrega 8 bits com
     ``adc_mv_per_count`` mV por dígito. Assim::
 
         P[dB] = digits * (adc_mv_per_count / detector_sens) + power_offset_db
 
-    Com os padrões (10 mV/dígito e 25,4 mV/dB) o passo é ≈ 0,394 dB por
-    dígito e o fundo de escala (255) fica em ≈ 100 dB, compatível com a faixa
-    dinâmica de um detector logarítmico do tipo AD8307.
+    Os dois parâmetros têm respaldo nas referências de bancada
+    (``docs/refs/Reeve-Monstein_CallistoGainSetting_SARA.pdf``):
+
+    * ``Digits = (mV / 2500) * 256`` -> **9,765625 mV por dígito**
+      (fundo de escala de 2500 mV; meia escala = 128 dígitos = 1250 mV);
+    * o log detector varia **25,4 mV/dB** na região linear (tabela NA-TEST:
+      PWM250 sai de 1884 mV a -95 dBm para 2138 mV a -85 dBm).
+
+    Com esses padrões o passo é **0,38447 dB por dígito** e o fundo de escala
+    (256 dígitos) fica em ≈ 98,4 dB.
 
 Copyright BINGO Collaboration
 Last modified: 2026-11-29
@@ -22,10 +29,17 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 #: Sensibilidade nominal do detector de vídeo do e-Callisto (mV/dB).
+#: Confirmada em docs/refs/Reeve-Monstein_CallistoGainSetting_SARA.pdf.
 DEFAULT_DETECTOR_SENS_MV_PER_DB: float = 25.4
 
-#: Passo do ADC: 8 bits sobre 2,55 V de fundo de escala -> 10 mV por dígito.
-DEFAULT_ADC_MV_PER_COUNT: float = 10.0
+#: Passo do ADC: ``Digits = (mV / 2500) * 256`` -> 2500 mV / 256 = 9,765625 mV.
+DEFAULT_ADC_MV_PER_COUNT: float = 2500.0 / 256.0
+
+#: Fundo de escala do ADC em mV (meia escala = 1250 mV = 128 dígitos).
+ADC_FULL_SCALE_MV: float = 2500.0
+
+#: Número de dígitos de 8 bits que cobrem o fundo de escala.
+ADC_FULL_SCALE_COUNTS: int = 256
 
 #: Unidade dos dados gravados em FITS/HDF5 após a conversão.
 POWER_UNIT: str = "dB"
@@ -145,6 +159,8 @@ def db_to_counts(
 
 
 __all__ = [
+    "ADC_FULL_SCALE_COUNTS",
+    "ADC_FULL_SCALE_MV",
     "DEFAULT_ADC_MV_PER_COUNT",
     "DEFAULT_DETECTOR_SENS_MV_PER_DB",
     "POWER_UNIT",

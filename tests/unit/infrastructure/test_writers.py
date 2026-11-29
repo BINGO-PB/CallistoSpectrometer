@@ -223,8 +223,8 @@ def test_fits_hdf5_init_failure_logs(monkeypatch, tmp_path) -> None:
     assert any("HDF5 dependency missing" in msg for _, msg in logs)
 
 
-#: Passo de conversão com os padrões (10 mV/dígito, 25,4 mV/dB).
-DB_PER_COUNT = 10.0 / 25.4
+#: Passo de conversão com os padrões: (2500 mV / 256) / 25,4 mV/dB.
+DB_PER_COUNT = (2500.0 / 256.0) / 25.4
 
 
 def test_fits_data_is_written_in_db(tmp_path) -> None:
@@ -250,7 +250,7 @@ def test_fits_data_is_written_in_db(tmp_path) -> None:
         header = hdu.header
         assert header["BUNIT"] == "dB"
         assert header["DETSENS"] == pytest.approx(25.4)
-        assert header["ADCMV"] == pytest.approx(10.0)
+        assert header["ADCMV"] == pytest.approx(2500.0 / 256.0)
         assert header["DBPERCNT"] == pytest.approx(DB_PER_COUNT, abs=1e-6)
         assert header["DATAMIN"] == pytest.approx(0.0)
         assert header["DATAMAX"] == pytest.approx(255 * DB_PER_COUNT, rel=1e-6)
@@ -280,7 +280,7 @@ def test_hdf5_band0_is_float_db(tmp_path) -> None:
         assert handle.attrs["BUNIT"] == "dB"
         assert handle.attrs["DB_PER_COUNT"] == pytest.approx(DB_PER_COUNT, abs=1e-6)
         assert handle.attrs["DETECTOR_SENS"] == pytest.approx(25.4)
-        assert handle.attrs["ADC_MV_PER_COUNT"] == pytest.approx(10.0)
+        assert handle.attrs["ADC_MV_PER_COUNT"] == pytest.approx(2500.0 / 256.0)
 
 
 def test_overview_is_written_in_db(tmp_path) -> None:

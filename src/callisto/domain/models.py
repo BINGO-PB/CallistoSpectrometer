@@ -101,7 +101,9 @@ class Config(BaseModel):
 
     # Calibração de potência: os dígitos do ADC são gravados em dB.
     # P[dB] = digits * (adc_mv_per_count / detector_sens) + power_offset_db
-    adc_mv_per_count: float = 10.0
+    # Passo do ADC: Digits = (mV / 2500) * 256 -> 9,765625 mV por dígito
+    # (docs/refs/Reeve-Monstein_CallistoGainSetting_SARA.pdf).
+    adc_mv_per_count: float = 9.765625
     power_offset_db: float = 0.0
 
     # Spectral overview (measurement mode 8): varredura de banda completa.

@@ -59,7 +59,7 @@
 [chargepump]=1 # charge pump: 0=false=off, 1=true=on=default
 [agclevel]=150 # PWM level for tuner AGC 50...255, default 120
 [detector_sens]=25.4 # detector sensitivity mV/dB, default 25.4
-[adc_mv_per_count]=10.0 # passo do ADC em mV por dígito (8 bits, fundo de escala 2,55 V)
+[adc_mv_per_count]=9.765625 # passo do ADC: Digits = (mV/2500)*256
 [power_offset_db]=0.0 # offset aditivo em dB (calibração absoluta opcional)
 [autostart]=0
 [outputformat]=fits

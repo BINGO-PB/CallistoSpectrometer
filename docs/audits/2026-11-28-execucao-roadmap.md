@@ -306,9 +306,9 @@ Duas mudanças de contrato nos dados gravados:
    $$P[\mathrm{dB}] = \mathrm{digits}\times\frac{\texttt{adc\_mv\_per\_count}}{\texttt{detector\_sens}} + \texttt{power\_offset\_db}$$
 
    Novas chaves em `callisto.cfg` (ambas já previstas no modelo de
-   configuração): `[adc_mv_per_count]` (default `10.0` mV/dígito, ou seja
-   8 bits sobre 2,55 V) e `[power_offset_db]` (default `0.0`). Com os padrões
-   o passo é **0,3937 dB por dígito** e o fundo de escala fica em **≈ 100 dB**.
+   configuração): `[adc_mv_per_count]` (default `9.765625` mV/dígito) e
+   `[power_offset_db]` (default `0.0`). Com os padrões o passo é
+   **0,38447 dB por dígito** e o fundo de escala fica em **≈ 98,4 dB**.
    Consequências: `band_0/data` e `band_1/data` passam a `float32` e o
    `DATA00000` do FITS a `float32` (`BITPIX=-32`) com `BUNIT='dB'`,
    `DATAMIN`/`DATAMAX` calculados e os cards `DETSENS`, `ADCMV`, `POWOFFS`,
@@ -316,6 +316,14 @@ Duas mudanças de contrato nos dados gravados:
    de modo que arquivos futuros possam ser reinterpretados. Arquivos antigos
    (`uint8`) não recebem mais append: o writer detecta a incompatibilidade de
    dtype, loga em nível 0 e não corrompe o arquivo.
+
+   A escala foi fixada com as referências de bancada em `docs/refs/`
+   (`Reeve-Monstein_CallistoGainSetting_SARA.pdf`): `Digits = (mV/2500) × 256`
+   (⇒ 9,765625 mV/dígito) e 25,4 mV/dB medidos na tabela NA-TEST
+   (PWM250: 1884 mV a −95 dBm → 2138 mV a −85 dBm). O mesmo documento
+   recomenda fundo de céu em **meia escala (128 dígitos ≈ 1250 mV)**; a
+   campanha de bancada opera em ~207–214 dígitos, então há pouca margem para
+   bursts — vale reavaliar o `[agclevel]` (150) ou inserir atenuador.
 
 2. **Eixo do spectral overview.** O sweep do overview é feito no tuner
    (45 → 864,94 MHz). Como o front-end usa um LO de **1760 MHz**, o eixo
