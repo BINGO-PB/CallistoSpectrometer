@@ -52,7 +52,7 @@ zmq = [
 ]
 notebooks = [
   "ipykernel>=6.29",
-  "matplotlib>=3.8",
+  "matplotlib>=3.10.9",
 ]
 
 # Grupo PEP 735 usado por `uv sync` / `uv run`.
@@ -64,7 +64,7 @@ dev = [
   "mypy>=1.10",
   "tomli>=2.0; python_version < '3.11'",
   "ipykernel>=6.29",
-  "matplotlib>=3.8",
+  "matplotlib>=3.10.9",
 ]
 
 [project.scripts]
