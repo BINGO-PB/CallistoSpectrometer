@@ -34,9 +34,6 @@ class DaemonBackend:
 
     def __init__(self, daemon) -> None:  # noqa: ANN001 - evita import circular
         self._daemon = daemon
-        # Config de fábrica, para restaurar o formato depois de cada etapa.
-        self._output = daemon._cfg.output_format
-        self._prefix = getattr(daemon._cfg, "file_prefix", "CALLISTO_")
 
     def apply_step(self, step: PipelineStep) -> None:
         """Aplica formato de saída, prefixo e ``focuscode`` da etapa."""
@@ -94,6 +91,13 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         help="diretorio do resumo pipeline_summary.json (default: o do settings)",
     )
+    parser.add_argument(
+        "--filetime",
+        type=int,
+        default=None,
+        help="rotacao por tempo em segundos; 0 (default do batch) = um arquivo "
+        "por prefixo, sem rotacao",
+    )
     return parser
 
 
@@ -134,6 +138,17 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     cfg = load_config(str(config_path))
+    # No modo batch o arquivo e identificado pelo prefixo: manter o prefixo
+    # reaproveita o arquivo (append), trocar abre um arquivo novo cujo nome
+    # leva o prefixo e o timestamp de criacao. Por isso a rotacao por tempo
+    # fica desligada, salvo pedido explicito com --filetime.
+    filetime = 0 if args.filetime is None else int(args.filetime)
+    cfg.filetime = filetime
+    logprintf(
+        1,
+        "Modo batch: um arquivo por prefixo%s",
+        "" if filetime <= 0 else f" (rotacao a cada {filetime} s)",
+    )
     if getattr(cfg, "logdir", ""):
         try:
             setup_file_logging(cfg.logdir)
@@ -162,7 +177,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     destino.mkdir(parents=True, exist_ok=True)
     arquivo = destino / "pipeline_summary.json"
-    arquivo.write_text(json.dumps(resumo, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    arquivo.write_text(
+        json.dumps(resumo, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
     print(f"\nresumo: {arquivo}")
     for resultado in resultados:
         print(

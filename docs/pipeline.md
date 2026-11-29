@@ -69,10 +69,23 @@ pipelines do BINGO são `37` (cold), `39` (hot) e `63` (céu).
 
 ### Numeração dos arquivos
 
-O prefixo entra no nome: `<prefix><INSTRUME>_<YYYYmmdd_HHMMSS>.<ext>`. Etapas
-consecutivas que caibam dentro de `[filetime]` do `callisto.cfg` **continuam o
-mesmo arquivo HDF5** (o `start_run` reaproveita o caminho corrente e faz
-*append*), o que permite juntar, por exemplo, cold + hot numa mesma medida.
+O nome é **`<prefix><INSTRUME>_<YYYYmmdd_HHMMSS>.<ext>`**, onde o carimbo é o
+instante de **criação** do arquivo. O prefixo é a chave da sessão:
+
+- **mesmo prefixo** → o arquivo corrente é reaproveitado (o `start_run`
+  detecta que o prefixo não mudou e faz *append*); nenhum arquivo novo é
+  criado, por mais etapas que se sucedam;
+- **prefixo diferente** → fecha o arquivo corrente e abre um novo, já com o
+  novo prefixo no nome.
+
+Exemplo: `cold01` + `cold02` com `prefix = "CALLISTO_"` produzem **um único**
+`CALLISTO_BINGO_20261129_112918.h5` com os dados e os overviews das duas
+etapas. Com `cold` em `COLD_` e `hot` em `HOT_` saem dois arquivos:
+`COLD_BINGO_<ts1>.h5` e `HOT_BINGO_<ts2>.h5`.
+
+No modo batch a rotação por tempo (`[filetime]`) fica **desligada** — um
+arquivo por prefixo, que é o que garante o comportamento acima. Para reativar
+(arquivos fatiados a cada N segundos) use `callisto-pipeline --filetime N`.
 
 ## Execução
 

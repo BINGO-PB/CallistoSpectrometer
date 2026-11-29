@@ -57,6 +57,9 @@ class DataWriterEngine:
         self._hdf5_pending_times: list[float] = []
         self._hdf5_run_started = False
 
+        # Prefixo que identifica o arquivo corrente (ver ``_sync_prefix``).
+        self._active_prefix: str | None = None
+
         self._ovs_hdf5_current_path: str | None = None
         self._ovs_hdf5_current_start = 0
         self._ovs_hdf5_seq = 0
@@ -141,6 +144,33 @@ class DataWriterEngine:
         prefix = str(getattr(self._config, "file_prefix", "") or "CALLISTO_")
         return prefix
 
+    def _filetime_s(self) -> int:
+        """Período de rotação por tempo; ``<= 0`` desliga a rotação."""
+
+        try:
+            return int(getattr(self._config, "filetime", 0) or 0)
+        except (TypeError, ValueError):  # pragma: no cover - defensive
+            return 0
+
+    def _sync_prefix(self) -> None:
+        """Reinicia os caminhos quando o prefixo dos arquivos muda."""
+
+        prefix = self._file_prefix()
+        if self._active_prefix is not None and prefix != self._active_prefix:
+            self._logger(
+                1,
+                "Prefixo '%s' -> '%s': os proximos dados vao para um arquivo novo",
+                self._active_prefix,
+                prefix,
+            )
+            self._fits_current_path = None
+            self._fits_current_start = 0
+            self._hdf5_current_path = None
+            self._hdf5_current_start = 0
+            self._ovs_hdf5_current_path = None
+            self._ovs_hdf5_current_start = 0
+        self._active_prefix = prefix
+
     def _fits_new_path(self, ts_us: int) -> str:
         dt = datetime.datetime.fromtimestamp(
             ts_us / 1_000_000, tz=datetime.timezone.utc
@@ -163,8 +193,11 @@ class DataWriterEngine:
             self._hdf5_current_path = self._hdf5_new_path(ts_us)
             return
 
+        filetime = self._filetime_s()
+        if filetime <= 0:
+            return  # rotação desligada: um arquivo por prefixo
         elapsed = (ts_us - self._hdf5_current_start) / 1_000_000
-        if elapsed >= max(1, int(self._config.filetime)):
+        if elapsed >= filetime:
             self._hdf5_current_start = ts_us
             self._hdf5_current_path = self._hdf5_new_path(ts_us)
 
@@ -306,8 +339,11 @@ class DataWriterEngine:
             self._fits_current_path = self._fits_new_path(ts_us)
             return
 
+        filetime = self._filetime_s()
+        if filetime <= 0:
+            return  # rotação desligada: um arquivo por prefixo
         elapsed = (ts_us - self._fits_current_start) / 1_000_000
-        if elapsed >= max(1, int(self._config.filetime)):
+        if elapsed >= filetime:
             self._fits_current_start = ts_us
             self._fits_current_path = self._fits_new_path(ts_us)
 
@@ -552,8 +588,13 @@ class DataWriterEngine:
         return recovered
 
     def start_run(self, ts_us: int) -> None:
-        """Cria o arquivo HDF5 e a estrutura antes da primeira medida."""
+        """Cria o arquivo HDF5 e a estrutura antes da primeira medida.
 
+        O prefixo do arquivo é a chave da sessão: mantê-lo reaproveita o
+        arquivo corrente (append); trocá-lo abre um arquivo novo.
+        """
+
+        self._sync_prefix()
         backend = self.normalized_output_format(self._config.output_format)
         if backend not in ("hdf5", "both"):
             return
@@ -691,8 +732,11 @@ class DataWriterEngine:
             self._ovs_hdf5_current_path = self._overview_hdf5_new_path(ts_us)
             return
 
+        filetime = self._filetime_s()
+        if filetime <= 0:
+            return  # rotação desligada: um arquivo por prefixo
         elapsed = (ts_us - self._ovs_hdf5_current_start) / 1_000_000
-        if elapsed >= max(1, int(self._config.filetime)):
+        if elapsed >= filetime:
             self._ovs_hdf5_current_start = ts_us
             self._ovs_hdf5_current_path = self._overview_hdf5_new_path(ts_us)
 

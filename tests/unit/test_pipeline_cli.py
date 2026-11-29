@@ -75,12 +75,15 @@ def test_dry_run_lista_etapas(tmp_path: Path, capsys) -> None:
 
 
 def test_dry_run_com_only_filtra(tmp_path: Path, capsys) -> None:
-    extras = SETTINGS + """
+    extras = (
+        SETTINGS
+        + """
 [pipeline.sky]
 measurement_mode = 8
 interval = 1
 unit = "hours"
 """
+    )
     codigo = main([str(_settings(tmp_path, extras)), "--dry-run", "--only", "sky"])
     saida = capsys.readouterr().out
 
@@ -97,8 +100,9 @@ def test_settings_inexistente(tmp_path: Path, capsys) -> None:
 
 
 def test_settings_invalido(tmp_path: Path, capsys) -> None:
-    codigo = main([str(_settings(tmp_path, "[pipeline.x]\nmeasurement_mode = 5\n")),
-                   "--dry-run"])
+    codigo = main(
+        [str(_settings(tmp_path, "[pipeline.x]\nmeasurement_mode = 5\n")), "--dry-run"]
+    )
 
     assert codigo == 2
     assert "erro no pipeline" in capsys.readouterr().err

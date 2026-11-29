@@ -34,7 +34,9 @@ class FakeClock:
 class FakeBackend:
     """Registra as chamadas e avança o relógio a cada overview."""
 
-    def __init__(self, clock: FakeClock, overview_seconds: float = 40.0, ok: bool = True):
+    def __init__(
+        self, clock: FakeClock, overview_seconds: float = 40.0, ok: bool = True
+    ):
         self.clock = clock
         self.overview_seconds = overview_seconds
         self.ok = ok
@@ -74,7 +76,9 @@ def test_modo_3_grava_pela_duracao() -> None:
     clock = FakeClock()
     backend = FakeBackend(clock)
     logs: list[str] = []
-    pipeline = Pipeline(steps=[PipelineStep(name="cold01", measurement_mode=3, interval=5)])
+    pipeline = Pipeline(
+        steps=[PipelineStep(name="cold01", measurement_mode=3, interval=5)]
+    )
 
     resultado = _runner(clock, backend, logs).run(pipeline, assume_yes=True)[0]
 
@@ -91,9 +95,7 @@ def test_modo_8_para_no_n_sweeps() -> None:
     logs: list[str] = []
     pipeline = Pipeline(
         steps=[
-            PipelineStep(
-                name="cold02", measurement_mode=8, interval=3600, n_sweeps=3
-            )
+            PipelineStep(name="cold02", measurement_mode=8, interval=3600, n_sweeps=3)
         ]
     )
 

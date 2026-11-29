@@ -47,7 +47,9 @@ trigger_stop = "automatic"
 """
 
 
-def _escreve(tmp_path: Path, texto: str = SETTINGS, nome: str = "settings.toml") -> Path:
+def _escreve(
+    tmp_path: Path, texto: str = SETTINGS, nome: str = "settings.toml"
+) -> Path:
     path = tmp_path / nome
     path.write_text(texto, encoding="utf-8")
     return path
@@ -92,13 +94,13 @@ def test_unidades(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "corpo",
     [
-        "measurement_mode = 5",      # modo inexistente
-        "antenna_mode = 64",         # focuscode fora de 0..63
-        "interval = 0",              # duracao invalida
-        "n_sweeps = 0",              # limite invalido
-        'unit = "weeks"',            # unidade invalida
+        "measurement_mode = 5",  # modo inexistente
+        "antenna_mode = 64",  # focuscode fora de 0..63
+        "interval = 0",  # duracao invalida
+        "n_sweeps = 0",  # limite invalido
+        'unit = "weeks"',  # unidade invalida
         'trigger_start = "manual"',  # gatilho invalido
-        'output = "csv"',            # formato invalido
+        'output = "csv"',  # formato invalido
     ],
 )
 def test_validacoes_rejeitam_valores_invalidos(tmp_path: Path, corpo: str) -> None:

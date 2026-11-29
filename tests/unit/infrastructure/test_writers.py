@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -373,3 +374,88 @@ def test_overview_frequency_axis_is_ascending(tmp_path) -> None:
         assert group["data"][0].tolist() == pytest.approx(
             [30 * DB_PER_COUNT, 20 * DB_PER_COUNT, 10 * DB_PER_COUNT], rel=1e-6
         )
+
+
+def test_nome_do_arquivo_tem_prefixo_e_timestamp(tmp_path) -> None:
+    """``<prefix><INSTRUME>_<YYYYmmdd_HHMMSS>.<ext>`` com o instante de criação."""
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.file_prefix = "COLD_"
+    ts_us = 1_795_961_358_000_000
+
+    nome_h5 = Path(engine._hdf5_new_path(ts_us)).name
+    nome_fits = Path(engine._fits_new_path(ts_us)).name
+
+    assert re.fullmatch(r"COLD_UNIT_\d{8}_\d{6}\.h5", nome_h5), nome_h5
+    assert re.fullmatch(r"COLD_UNIT_\d{8}_\d{6}\.fits", nome_fits), nome_fits
+    # o carimbo vem do instante de criação (muda com o instante)
+    outro = Path(engine._hdf5_new_path(ts_us + 3_600 * 1_000_000)).name
+    assert outro != nome_h5
+
+
+def test_mesmo_prefixo_nao_cria_arquivo_novo(tmp_path) -> None:
+    """Com ``filetime=0`` o arquivo vive enquanto o prefixo não muda."""
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    engine, cfg, logs = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.filetime = 0
+    cfg.file_prefix = "CALLISTO_"
+
+    # tres "etapas" separadas por horas, mesmo prefixo
+    for k in range(3):
+        base = 1_000_000 + k * 3600 * 1_000_000
+        engine.start_run(base)
+        engine.write_data_buffer(bytes([1, 2, 3, 4]), base)
+        engine.close_run()
+
+    arquivos = sorted(Path(cfg.datadir).glob("*.h5"))
+    assert len(arquivos) == 1, arquivos
+    with h5py.File(arquivos[0], "r") as handle:
+        assert handle["beam_0/band_0/astronomy_data/data"].shape == (6, 2)
+    assert not any("Prefixo" in msg for _, msg in logs)
+
+
+def test_prefixo_diferente_abre_arquivo_novo(tmp_path) -> None:
+    """Trocar o prefixo gera um arquivo novo (com o novo prefixo no nome)."""
+
+    pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    engine, cfg, logs = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.filetime = 0
+
+    cfg.file_prefix = "COLD_"
+    engine.start_run(1_000_000)
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+    engine.close_run()
+
+    cfg.file_prefix = "HOT_"
+    engine.start_run(2_000_000)
+    engine.write_data_buffer(bytes([5, 6, 7, 8]), 2_000_000)
+    engine.close_run()
+
+    nomes = sorted(p.name for p in Path(cfg.datadir).glob("*.h5"))
+    assert len(nomes) == 2, nomes
+    assert nomes[0].startswith("COLD_UNIT_")
+    assert nomes[1].startswith("HOT_UNIT_")
+    assert any("Prefixo" in msg for _, msg in logs)
+
+
+def test_filetime_positivo_ainda_rotaciona(tmp_path) -> None:
+    """Com ``filetime > 0`` a rotação por tempo continua valendo."""
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.filetime = 10
+    cfg.file_prefix = "CALLISTO_"
+    cfg.output_format = "hdf5"
+
+    engine.start_run(1_000_000)
+    primeiro = engine._hdf5_current_path
+    engine.start_run(1_000_000 + 5 * 1_000_000)   # 5 s: mesmo arquivo
+    assert engine._hdf5_current_path == primeiro
+    engine.start_run(1_000_000 + 11 * 1_000_000)  # 11 s: rotaciona
+    assert engine._hdf5_current_path != primeiro

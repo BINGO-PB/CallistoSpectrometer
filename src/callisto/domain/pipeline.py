@@ -109,7 +109,9 @@ class PipelineStep(BaseModel):
         if value is None:
             return None
         if not 0 <= int(value) <= 63:
-            raise ValueError(f"antenna_mode (focuscode) deve estar em 0..63 (recebido {value})")
+            raise ValueError(
+                f"antenna_mode (focuscode) deve estar em 0..63 (recebido {value})"
+            )
         return int(value)
 
     @field_validator("interval")

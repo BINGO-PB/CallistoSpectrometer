@@ -93,7 +93,9 @@ class PipelineRunner:
         self._sleep = sleep
         self._ask = ask
         self._poll_s = max(0.05, float(poll_s))
-        self._logger = logger or (lambda level, fmt, *args: print(fmt % args if args else fmt))
+        self._logger = logger or (
+            lambda level, fmt, *args: print(fmt % args if args else fmt)
+        )
 
     # --- utilidades -------------------------------------------------------
 
@@ -105,7 +107,9 @@ class PipelineRunner:
             linhas.append(f"  {indice}. {step.name:<12} {step.describe()}")
         return linhas
 
-    def _aguarda_gatilho(self, step: PipelineStep, momento: str, assume_yes: bool) -> None:
+    def _aguarda_gatilho(
+        self, step: PipelineStep, momento: str, assume_yes: bool
+    ) -> None:
         """Espera a confirmação do operador, se a etapa pedir."""
 
         gatilho = step.trigger_start if momento == "inicio" else step.trigger_stop
@@ -125,7 +129,11 @@ class PipelineRunner:
     # --- execução ---------------------------------------------------------
 
     def run(
-        self, pipeline: Pipeline, *, only: list[str] | None = None, assume_yes: bool = False
+        self,
+        pipeline: Pipeline,
+        *,
+        only: list[str] | None = None,
+        assume_yes: bool = False,
     ) -> list[StepResult]:
         """Executa as etapas (opcionalmente restrito a *only*).
 
@@ -175,7 +183,12 @@ class PipelineRunner:
             self._aguarda_gatilho(step, "fim", assume_yes)
 
         self._logger(
-            1, "--- etapa %s: %s em %.1f s (%d sweeps)", step.name, status, elapsed, sweeps
+            1,
+            "--- etapa %s: %s em %.1f s (%d sweeps)",
+            step.name,
+            status,
+            elapsed,
+            sweeps,
         )
         return StepResult(
             name=step.name,
@@ -236,7 +249,9 @@ class PipelineRunner:
             "generated_utc": _utc_iso(),
             "steps": [r.as_dict() for r in resultados],
             "total_elapsed_s": round(total, 1),
-            "modes": {MEASUREMENT_MODE_NAMES.get(r.measurement_mode, "?") for r in resultados},
+            "modes": {
+                MEASUREMENT_MODE_NAMES.get(r.measurement_mode, "?") for r in resultados
+            },
         }
 
 
