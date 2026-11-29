@@ -1,0 +1,111 @@
+# Modo batch: pipeline declarativo (`settings.toml`)
+
+Além do agendador por horário (`scheduler.cfg`) e dos comandos do servidor TCP,
+o daemon aceita um **pipeline declarativo**: um arquivo TOML lista, em ordem, as
+etapas de uma sessão de observação — cada uma com modo de medição, estado da
+cadeia de RF (`focuscode`), duração e gatilhos.
+
+```bash
+callisto-pipeline observations/uirapuru_first_run_aux_v1/settings.toml
+callisto-pipeline settings.toml --dry-run          # só mostra o plano
+callisto-pipeline settings.toml --only sky --yes   # uma etapa, sem esperar
+```
+
+## Formato
+
+```toml
+config = "callisto.cfg"          # callisto.cfg usado pela sessão
+
+[pipeline.cold01]
+measurement_mode = 3             # 3 = gravação contínua, 8 = spectral overview
+antenna_mode = 37               # focuscode enviado como fs37
+interval = 300
+output = "hdf5"
+prefix = "CALLISTO_"
+trigger_start = "operator"      # operator | automatic
+trigger_stop = "operator"
+
+[pipeline.sky]
+measurement_mode = 8
+antenna_mode = 63
+interval = 24
+unit = "hours"                  # seconds (default) | minutes | hours
+output = "hdf5"
+trigger_start = "operator"
+trigger_stop = "automatic"
+```
+
+### Campos de cada etapa
+
+| Campo | Default | Descrição |
+|---|---|---|
+| `measurement_mode` | `3` | `3` gravação contínua, `8` spectral overview |
+| `antenna_mode` | *(do cfg)* | `focuscode` 0–63, enviado como `fsxy` antes de cada programa |
+| `interval` | `60` | duração da etapa |
+| `unit` | `seconds` | `seconds`, `minutes` ou `hours` |
+| `n_sweeps` | — | limite de varreduras (aplicável ao modo 8) |
+| `output` | `hdf5` | `fits`, `hdf5` ou `both` |
+| `prefix` | `CALLISTO_` | prefixo dos arquivos gerados |
+| `trigger_start` | `automatic` | `operator` espera `Enter` antes de começar |
+| `trigger_stop` | `automatic` | `operator` espera `Enter` antes de seguir |
+
+### Semântica de duração
+
+- **Modo 3** (gravação contínua): roda por `interval`; `n_sweeps` é ignorado
+  (registrado como aviso), porque a duração vem do relógio.
+- **Modo 8** (overview): repete `overview_once` até completar `n_sweeps` **ou**
+  até cumprir `interval`, o que vier primeiro — cada overview leva ~40 s, então
+  `interval = 300` com `n_sweeps = 10` termina em ~300 s (7 overviews) ou em
+  10 overviews (~400 s), conforme o limite que fechar primeiro. Se um overview
+  não trouxer dados, a etapa é encerrada.
+
+### `focuscode` e a CalU
+
+`antenna_mode` é o **código de foco** do firmware (`fsxy`), que seleciona o
+caminho de RF (antena, unidade de calibração e híbridos). Ver
+`docs/configurations.md`: `01` Tcold, `02` Twarm, `03` Thot, `04` Tsky durante a
+calibração, `00` e `05…63` Tsky em observação normal. Os valores usados nos
+pipelines do BINGO são `37` (cold), `39` (hot) e `63` (céu).
+
+### Numeração dos arquivos
+
+O prefixo entra no nome: `<prefix><INSTRUME>_<YYYYmmdd_HHMMSS>.<ext>`. Etapas
+consecutivas que caibam dentro de `[filetime]` do `callisto.cfg` **continuam o
+mesmo arquivo HDF5** (o `start_run` reaproveita o caminho corrente e faz
+*append*), o que permite juntar, por exemplo, cold + hot numa mesma medida.
+
+## Execução
+
+O executor percorre as etapas em ordem, aplicando para cada uma:
+
+1. `trigger_start` (se `operator`, espera `Enter`);
+2. `apply_step` — formato de saída, prefixo e `set_focus_code`;
+3. a medição (modo 3 ou 8) até a duração/limite;
+4. `trigger_stop`;
+5. o resultado (`ok`, `interrompido`, `falha ao iniciar`).
+
+Ao final grava `pipeline_summary.json` ao lado do `settings.toml`:
+
+```json
+{
+  "generated_utc": "2026-11-29T12:00:00+00:00",
+  "steps": [
+    {"name": "cold01", "measurement_mode": 3, "antenna_mode": 37,
+     "started_utc": "...", "finished_utc": "...", "elapsed_s": 300.0,
+     "sweeps": 300, "status": "ok"}
+  ],
+  "total_elapsed_s": 300.0,
+  "modes": ["gravacao continua"]
+}
+```
+
+`Ctrl+C` interrompe a etapa corrente (fechando o arquivo HDF5 no modo 3) e
+encerra o pipeline.
+
+## Relação com os outros agendadores
+
+| Mecanismo | Quando usar |
+|---|---|
+| `scheduler.cfg` | rotina diária recorrente (por horário UTC) |
+| servidor TCP | controle manual/interativo durante a sessão |
+| `settings.toml` (pipeline) | sequência de bancada com estados de calibração e gatilhos |

@@ -19,6 +19,7 @@ architecture
 configurations
 protocol_reference
 overview_hdf5
+pipeline
 ```
 
 ```{toctree}

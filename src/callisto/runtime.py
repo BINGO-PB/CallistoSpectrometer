@@ -103,6 +103,8 @@ class _PythonDaemon:
         # continuous overview state
         self._ovs_thread: threading.Thread | None = None
         self._ovs_stop = threading.Event()
+        # foco (cadeia de RF) forçado pela sessão/pipeline; None = do config
+        self._focus_override: int | None = None
         # Characters consumed while waiting for the start acknowledgement,
         # pushed back so the acquisition loop sees them again.
         self._pending_chars: deque[str] = deque()
@@ -438,8 +440,7 @@ class _PythonDaemon:
         """
 
         commands: list[str] = []
-        if int(getattr(self._cfg, "agclevel", 0) or 0) > 0:
-            commands.append(f"O{int(self._cfg.agclevel)}")
+        commands.extend(self._link_commands())
         commands.append("T0")
         commands.append(f"M{max(1, int(getattr(self._cfg, 'timerinterval', 1) or 1))}")
 
@@ -689,6 +690,32 @@ class _PythonDaemon:
 
         return bytes(samples)
 
+    def set_focus_code(self, code: int | None) -> None:
+        """Define o ``focuscode`` (cadeia de RF) usado nas próximas medições.
+
+        ``None`` restaura o valor do ``callisto.cfg``. O código vai como
+        ``fsxy`` no início de cada programa (aquisição e overview).
+        """
+
+        self._focus_override = None if code is None else int(code)
+        efetivo = (
+            self._focus_override
+            if self._focus_override is not None
+            else int(getattr(self._cfg, "focuscode", 0) or 0)
+        )
+        logprintf(2, "Focuscode da sessao: fs%02d", efetivo)
+
+    def _link_commands(self) -> list[str]:
+        """Comandos que precedem qualquer programa: ``fs`` (focus) e ``O`` (AGC)."""
+
+        comandos: list[str] = []
+        foco = self._focus_override
+        if foco is not None:
+            comandos.append(f"fs{int(foco):02d}")
+        if int(getattr(self._cfg, "agclevel", 0) or 0) > 0:
+            comandos.append(f"O{int(self._cfg.agclevel)}")
+        return comandos
+
     def _acquire_overview_sweep(self, timeout: float = 180.0) -> list[OVSItem]:
         """Adquire um sweep de banda completa para o spectral overview."""
 
@@ -708,6 +735,7 @@ class _PythonDaemon:
                 return []
             self._drain_serial()
             program = [
+                *self._link_commands(),
                 "T0",
                 f"M{delay}",
                 f"F0{start:07.3f}",
@@ -755,28 +783,36 @@ class _PythonDaemon:
         finally:
             self._close_serial()
 
-    def overview_once(self) -> None:
+    def overview_once(self) -> bool:
         """Executa um spectral overview e persiste o resultado em HDF5.
 
         A aquisição contínua, se estiver ativa, é pausada e retomada em
         volta do sweep: o controlador serial é único.
+
+        Returns
+        -------
+        bool
+            ``True`` quando o sweep foi adquirido e gravado.
         """
 
         logprintf(2, "Starting one-shot spectral overview (Python daemon)")
         was_running = self._state == RUNNING
         if was_running:
             self.stop_recording()
+        salvo = False
         try:
             points = self._acquire_overview_sweep()
             if points:
                 self._writer.save_overview_hdf5(points, int(time.time()))
                 logprintf(2, "Spectral overview saved (%d channels)", len(points))
+                salvo = True
             else:
                 logprintf(1, "Spectral overview produced no data", None)
         finally:
             self._state = OVERVIEW
             if was_running:
                 self.start_recording()
+        return salvo
 
     def overview_continuous(
         self, count: int | None = None, interval_s: float = 0.0

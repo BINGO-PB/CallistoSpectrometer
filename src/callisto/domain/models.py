@@ -72,6 +72,8 @@ class Config(BaseModel):
     nchannels: int = 1
     autostart: bool = False
     instrument: str = "CALLISTO"
+    # Prefixo dos arquivos gerados (``<prefix><INSTRUME>_<carimbo>.<ext>``).
+    file_prefix: str = "CALLISTO_"
     output_format: str = "fits"
     # Quando verdadeiro, dados e spectral overview vão para o MESMO arquivo
     # HDF5 (beam_0/band_0 e beam_0/band_1), com rotação comum.

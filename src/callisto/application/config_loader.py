@@ -107,6 +107,8 @@ def _apply_cfg_pair(cfg: Config, key: str, value: str) -> Config:
         "power_offset_db": "power_offset_db",
         "autostart": "autostart",
         "outputformat": "output_format",
+        "file_prefix": "file_prefix",
+        "prefix": "file_prefix",
         "unified_hdf5": "unified_hdf5",
         "hdf5_flush_every": "hdf5_flush_every",
         "net_port": "net_port",

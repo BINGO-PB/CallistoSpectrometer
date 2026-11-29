@@ -171,6 +171,16 @@ uv sync                      # instala ipykernel + matplotlib (extra `notebooks`
 uv run jupyter lab notebooks/00_fits_read.ipynb
 ```
 
+Sessões de bancada com várias etapas (cold/hot/céu, com `focuscode` e gatilhos)
+podem ser descritas num `settings.toml` e executadas em modo batch:
+
+```bash
+callisto-pipeline observations/uirapuru_first_run_aux_v1/settings.toml
+callisto-pipeline settings.toml --dry-run      # só valida e mostra o plano
+```
+
+Ver `docs/pipeline.md`.
+
 > Carregar a EEPROM é uma operação de **escrita**. Pare o daemon, faça backup
 > (`--backup`) e confira o plano antes de usar `--write`.
 

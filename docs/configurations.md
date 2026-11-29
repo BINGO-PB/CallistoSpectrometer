@@ -63,6 +63,7 @@
 [power_offset_db]=0.0 # offset aditivo em dB (calibração absoluta opcional)
 [autostart]=0
 [outputformat]=fits
+[file_prefix]=CALLISTO_ # prefixo dos arquivos (<prefix><INSTRUME>_<carimbo>.h5)
 # ZMQ PUB (opcional): publicar frames para consumo externo (ex.: KUNLUN)
 # Alternativa: exportar env var CALLISTO_ZMQ_PUB_ENDPOINT
 [zmq_pub_endpoint]=tcp://*:5556

@@ -19,7 +19,8 @@ def process_client_command(
     line: str,
     on_start: Callable[[], None],
     on_stop: Callable[[], None],
-    on_overview_once: Callable[[], None],
+    # ``overview_once`` devolve bool (gravou ou não); o retorno é ignorado aqui.
+    on_overview_once: Callable[[], object],
     on_overview_continuous: Callable[[], bool],
     on_overview_off: Callable[[], None],
 ) -> str | None:

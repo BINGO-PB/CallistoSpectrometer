@@ -1,0 +1,48 @@
+config="callisto.cfg"
+
+[pipeline]
+[pipeline.cold01]
+measurement_mode=3
+antenna_mode=37
+interval=300
+output="hdf5"
+prefix="CALLISTO_"
+trigger_start="operator"
+trigger_stop="operator"
+[pipeline.cold02]
+measurement_mode=8
+antenna_mode=37
+interval=300 # loop sweeps until
+n_sweeps=10 # either N sweeps or T seconds
+output="hdf5"
+prefix="CALLISTO_" # if same as before, append
+trigger_start="operator"
+trigger_stop="operator"
+[pipeline.hot01]
+measurement_mode=3
+antenna_mode=39
+interval=300 # loop sweeps until
+n_sweeps=10 # either N sweeps or T seconds
+output="hdf5"
+prefix="CALLISTO_" # if same as before, append
+trigger_start="operator"
+trigger_stop="operator"
+[pipeline.hot02]
+measurement_mode=8
+antenna_mode=39
+interval=300 # loop sweeps until
+n_sweeps=10 # either N sweeps or T seconds
+output="hdf5"
+prefix="CALLISTO_" # if same as before, append
+trigger_start="operator"
+trigger_stop="operator"
+[pipeline.sky]
+measurement_mode=8
+antenna_mode=63
+interval=24 # loop sweeps until
+unit="hours"
+output="hdf5"
+prefix="CALLISTO_" # if same as before, append
+trigger_start="operator"
+trigger_stop="automatic"
+

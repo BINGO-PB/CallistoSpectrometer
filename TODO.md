@@ -56,8 +56,11 @@ estão em `src/callisto/infrastructure/resources/*.json`.
       Coberto por `tests/unit/test_packaging.py`.
 - [ ] Workflow de publicação (`publish.yml`) com *Trusted Publishing* para
       test.pypi/pypi — hoje o repositório só tem `ci.yml` e `dependabot.yml`.
-- [ ] `settings.toml` (configuração declarativa de deploy) — decidir se
-      substitui ou complementa `callisto.cfg`.
+- [x] `settings.toml` (configuração declarativa de deploy): implementado como
+      **modo batch** (`callisto-pipeline`), em paralelo ao `callisto.cfg` —
+      ver `docs/pipeline.md`. Etapas com `measurement_mode`, `antenna_mode`
+      (focuscode), `interval`/`unit`, `n_sweeps`, `output`, `prefix` e
+      gatilhos `operator`/`automatic`; grava `pipeline_summary.json`.
 - [ ] Extra `[viz]` com `PyQt5`/`pyqtgraph` para `examples/zmq_viewer.py`.
 - [ ] Documentar a dependência opcional do daemon C legado (`ecallisto`).
 

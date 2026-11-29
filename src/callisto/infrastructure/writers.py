@@ -135,12 +135,18 @@ class DataWriterEngine:
             self._logger(0, "HDF5 dependency missing or invalid (h5py): %s", e)
             return False
 
+    def _file_prefix(self) -> str:
+        """Prefixo dos arquivos (``[file_prefix]``, default ``CALLISTO_``)."""
+
+        prefix = str(getattr(self._config, "file_prefix", "") or "CALLISTO_")
+        return prefix
+
     def _fits_new_path(self, ts_us: int) -> str:
         dt = datetime.datetime.fromtimestamp(
             ts_us / 1_000_000, tz=datetime.timezone.utc
         )
         stamp = dt.strftime("%Y%m%d_%H%M%S")
-        name = f"CALLISTO_{self._config.instrument}_{stamp}.fits"
+        name = f"{self._file_prefix()}{self._config.instrument}_{stamp}.fits"
         return os.path.join(self._config.datadir, name)
 
     def _hdf5_new_path(self, ts_us: int) -> str:
@@ -148,7 +154,7 @@ class DataWriterEngine:
             ts_us / 1_000_000, tz=datetime.timezone.utc
         )
         stamp = dt.strftime("%Y%m%d_%H%M%S")
-        name = f"CALLISTO_{self._config.instrument}_{stamp}.h5"
+        name = f"{self._file_prefix()}{self._config.instrument}_{stamp}.h5"
         return os.path.join(self._config.datadir, name)
 
     def _hdf5_rotate_if_needed(self, ts_us: int) -> None:
