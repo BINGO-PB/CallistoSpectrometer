@@ -53,6 +53,53 @@ def test_fits_header_avoids_hierarch_cards(tmp_path) -> None:
     assert all(len(key) <= 8 for key in keys), keys
 
 
+def test_hdf5_flush_every_buffers_sweeps(tmp_path) -> None:
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.hdf5_flush_every = 2
+
+    engine.start_run(1_000_000)
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+    engine.write_data_buffer(bytes([5, 6, 7, 8]), 2_000_000)
+    engine.close_run()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_0/astronomy_data"]
+        assert group["data"].shape == (4, 2)
+        assert group["time"].shape == (4,)
+
+
+def test_recover_truncates_out_of_order_tail(tmp_path) -> None:
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    engine.start_run(1_000_000)
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+    engine.flush_hdf5()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "a") as handle:
+        group = handle["beam_0/band_0/astronomy_data"]
+        valid = int(group["data"].shape[0])
+        group["data"].resize((valid + 2, 2))
+        group["time"].resize((valid + 2,))
+        times = group["time"][:valid]
+        group["time"][:] = list(times) + [times[-1], times[-1]]
+        recovered = engine.recover_astronomy(handle)
+
+    assert recovered["band_0"] == valid
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_0/astronomy_data"]
+        assert group["data"].shape[0] == valid
+        assert group["time"].shape[0] == valid
+
+
 def test_normalized_output_format() -> None:
     assert DataWriterEngine.normalized_output_format("h5") == "hdf5"
     assert DataWriterEngine.normalized_output_format("HDF5") == "hdf5"
@@ -69,7 +116,9 @@ def test_output_format_both_writes_fits_and_hdf5(tmp_path) -> None:
     engine, cfg, _ = _make_engine(tmp_path)
     cfg.output_format = "both"
 
+    engine.start_run(1_000_000)
     engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+    engine.close_run()
 
     data_dir = Path(cfg.datadir)
     assert list(data_dir.glob("*.fits"))
@@ -86,17 +135,24 @@ def test_unified_hdf5_puts_data_and_overview_in_same_file(tmp_path) -> None:
     cfg.output_format = "hdf5"
     cfg.unified_hdf5 = True
 
+    engine.start_run(1_000_000)
     engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
     engine.save_overview_hdf5(
         [OVSItem(freq=10.0, value=1), OVSItem(freq=20.0, value=2)], 1
     )
+    engine.close_run()
 
     files = sorted(Path(cfg.datadir).glob("*.h5"))
     assert len(files) == 1
     with h5py.File(files[0], "r") as handle:
-        keys = list(handle.keys())
-    assert any(key.startswith("DATA") for key in keys)
-    assert any(key.startswith("OVERVIEW") for key in keys)
+        assert "beam_0/band_0/astronomy_data/data" in handle
+        assert "beam_0/band_1/astronomy_data/data" in handle
+        assert handle["beam_0/band_0/astronomy_data/data"].shape == (2, 2)
+        assert handle["beam_0/band_1/astronomy_data/data"].shape == (1, 2)
+        assert handle["beam_0/band_1/astronomy_data/frequency"][:].tolist() == [
+            10.0,
+            20.0,
+        ]
     assert not list(Path(cfg.ovsdir).glob("*.h5"))
 
 

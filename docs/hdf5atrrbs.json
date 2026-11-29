@@ -14,25 +14,20 @@
   },
 
   "dataset_group_attributes": {
-    "matrix": {
+    "data": {
       "BUNIT": "digits",
       "DATAMIN": 0,
       "DATAMAX": 255
     },
-    "frequencies_mhz": {
+    "frequency": {
       "CTYPE2": "Frequency [MHz]",
       "CRVAL2": 200.0,
       "CRPIX2": 0,
       "CDELT2": -1.0
     },
-    "timestamps_unix_us": {
+    "time": {
       "CTYPE1": "Time [UT]",
-      "CRVAL1": 45923.0,
-      "CRPIX1": 0,
-      "CDELT1": 0.5
-    },
-    "timestamps_utc": {
-      "CTYPE1": "Time [UT]"
+      "TIME_UNIT": "unix_s"
     }
   },
 

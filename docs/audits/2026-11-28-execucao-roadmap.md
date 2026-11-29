@@ -267,6 +267,34 @@ Correções feitas durante a geração: `--output` passou a ser o diretório de
 dados (sem `data/data` aninhado) e o gerador usa `campaign.json` como fallback
 quando `acquire/meta.json` não traz `created_utc`.
 
+### 2.15 Novo layout HDF5: `beam_0/band_*`
+
+O layout anterior (`DATA%05d`/`OVERVIEW%05d` com `matrix`/`frequencies_mhz`)
+foi substituído por hierarquias por banda, com uma matriz única e eixo de tempo
+append-only:
+
+```
+beam_0/band_0/astronomy_data/{data,frequency,time}   # programa de frequências
+beam_0/band_1/astronomy_data/{data,frequency,time}   # spectral overview
+```
+
+- `data` = matriz redimensionável (`maxshape=(None, nchan)`, chunks de 1 linha);
+- `frequency` fixo por banda; `time` em unix seconds (eixo implícito);
+- **arquivo criado no início da medida** (`start_run`), append por sweep e
+  gravação em blocos a cada `hdf5_flush_every` sweeps (`flush_hdf5`);
+- **failsafe**: `STATE`, `CREATED_UTC`/`CLOSED_UTC`, `SWEEPS_COMMITTED` e
+  `recover_astronomy()` truncando caudas incompletas/fora de ordem;
+- FITS inalterado (`DATA`/`FREQ`/`TIME` em extensões).
+
+Produtos da campanha regenerados em `data/`:
+
+| Banda | `data` | `frequency` | `time` |
+|-------|--------|-------------|--------|
+| `band_0` | `(96, 400)` uint8 | `(400,)` | `(96,)` |
+| `band_1` | `(40, 13120)` float64 | `(13120,)` | `(40,)` |
+
+Testes: append em blocos e truncamento de cauda (134 no total).
+
 ---
 
 ## 3. O que ficou pendente

@@ -67,15 +67,22 @@ def _validate(fits_path: Path, h5_path: Path) -> dict:
 
     status["hdf5_file"] = h5_path.name
     with h5py.File(h5_path, "r") as handle:
-        keys = list(handle.keys())
-        status["hdf5_groups"] = len(keys)
-        status["hdf5_data_groups"] = sum(1 for k in keys if k.startswith("DATA"))
-        status["hdf5_overview_groups"] = sum(
-            1 for k in keys if k.startswith("OVERVIEW")
-        )
-        first = handle[keys[0]]
-        if isinstance(first, h5py.Group) and "matrix" in first:
-            status["first_group_shape"] = list(first["matrix"].shape)
+        status["layout"] = str(handle.attrs.get("LAYOUT", "legacy"))
+        status["state"] = str(handle.attrs.get("STATE", "?"))
+        bands: dict = {}
+        for band in ("band_0", "band_1"):
+            name = f"beam_0/{band}/astronomy_data"
+            if name not in handle:
+                continue
+            group = handle[name]
+            bands[band] = {
+                "data": list(group["data"].shape),
+                "dtype": str(group["data"].dtype),
+                "frequency": list(group["frequency"].shape),
+                "time": list(group["time"].shape),
+                "sweeps_committed": int(group.attrs.get("SWEEPS_COMMITTED", 0)),
+            }
+        status["bands"] = bands
     return status
 
 
@@ -167,6 +174,7 @@ def main(argv: list[str] | None = None) -> int:
             utc_iso_from_us=utc_iso_from_us,
             logger=logprintf,
         )
+        engine.start_run(base_ts_us)
         engine.write_data_buffer(raw, base_ts_us)
 
         if campaign and fmt in ("hdf5", "both"):
@@ -177,6 +185,8 @@ def main(argv: list[str] | None = None) -> int:
                     for i, v in enumerate(values)
                 ]
                 engine.save_overview_hdf5(points, int(created.timestamp()) + index + 1)
+
+        engine.close_run()
 
         summary["files"][fmt] = sorted(
             str(p) for pattern in ("*.fits", "*.h5") for p in data_dir.glob(pattern)

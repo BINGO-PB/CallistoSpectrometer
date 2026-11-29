@@ -72,16 +72,18 @@ def test_overview_once_acquires_and_saves_hdf5(tmp_path: Path) -> None:
     files = sorted((tmp_path / "ovs").glob("OVS_*.h5"))
     assert files, "nenhum arquivo OVS gerado"
     with h5py.File(files[0], "r") as handle:
-        (group_name,) = list(handle.keys())
+        group_name = "beam_0/band_1/astronomy_data"
+        assert group_name in handle
         group = handle[group_name]
-        assert group["matrix"].shape == (1, 4)
-        assert group["frequencies_mhz"][:].tolist() == [
+        assert group["data"].shape == (1, 4)
+        assert group["frequency"][:].tolist() == [
             100.0,
             100.0625,
             100.125,
             100.1875,
         ]
-        assert group["matrix"][0].tolist() == [10.0, 10.0, 10.0, 10.0]
+        assert group["data"][0].tolist() == [10.0, 10.0, 10.0, 10.0]
+        assert group["time"].shape == (1,)
         assert group.attrs["COLUMNS"] == "frequency_mhz,amplitude"
 
     assert backend.started == 1
@@ -114,7 +116,8 @@ def test_overview_continuous_runs_requested_cycles(tmp_path: Path) -> None:
     files = sorted((tmp_path / "ovs").glob("OVS_*.h5"))
     assert files
     with h5py.File(files[0], "r") as handle:
-        assert len(list(handle.keys())) == 2
+        data = handle["beam_0/band_1/astronomy_data/data"]
+        assert data.shape == (2, 3)
 
 
 def test_overview_returns_empty_without_handshake(tmp_path: Path) -> None:

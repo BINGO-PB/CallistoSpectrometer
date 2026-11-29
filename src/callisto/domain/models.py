@@ -76,6 +76,8 @@ class Config(BaseModel):
     # Quando verdadeiro, dados e spectral overview vão para o MESMO arquivo
     # HDF5 (grupos /DATA… e /OVERVIEW…), com rotação comum.
     unified_hdf5: bool = False
+    # Grava o buffer HDF5 a cada N sweeps (salvamento em blocos).
+    hdf5_flush_every: int = 10
 
     # Fields closely mirroring the legacy ``callisto.cfg`` keys ------------------
     rxcomport: str = "/dev/ttyUSB0"

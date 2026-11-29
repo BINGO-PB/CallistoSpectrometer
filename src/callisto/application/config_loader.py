@@ -106,6 +106,7 @@ def _apply_cfg_pair(cfg: Config, key: str, value: str) -> Config:
         "autostart": "autostart",
         "outputformat": "output_format",
         "unified_hdf5": "unified_hdf5",
+        "hdf5_flush_every": "hdf5_flush_every",
         "net_port": "net_port",
         "schedulefile": "schedulefile",
         "datapath": "datadir",

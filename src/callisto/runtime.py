@@ -569,6 +569,11 @@ class _PythonDaemon:
             )
             self._close_serial()
             return
+        # Cria o arquivo HDF5 com a estrutura antes de receber dados.
+        try:
+            self._writer.start_run(get_usecs())
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "Could not create HDF5 file at start: %s", exc)
         self._acq_stop.clear()
         self._acq_thread = threading.Thread(
             target=self._acquisition_loop,
@@ -582,6 +587,10 @@ class _PythonDaemon:
         if self._state == STOPPED:
             return
         logprintf(2, "Stopping recording (Python daemon)")
+        try:
+            self._writer.close_run()
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "Failed to finalise HDF5 run: %s", exc)
         # Honour legacy timerpreread by waiting a short, configurable
         # period before actually signalling the acquisition thread to
         # stop. This mirrors the idea of letting pending reads
