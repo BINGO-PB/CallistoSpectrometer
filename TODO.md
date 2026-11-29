@@ -37,6 +37,12 @@ estão em `src/callisto/infrastructure/resources/*.json`.
 - [x] `config/scheduler_24h.cfg`: 120 overviews/dia (24 blocos × 5) + start à
       meia-noite local (03:00 UTC).
 - [x] `docs/overview_hdf5.md`: formato do OVS e estrutura HDF5 verificados.
+- [x] `overview_continuous(count, interval_s)`: thread própria até
+      `overview_off`; cada ciclo grava um grupo OVS.
+- [x] `unified_hdf5=1`: dados e OVS no MESMO arquivo HDF5 (`/DATA…` +
+      `/OVERVIEW…`) com rotação comum.
+- [x] Campanha de bancada (`scripts/hw_campaign.py`) e geração de produtos
+      combinados (`hw_make_products.py --campaign --unified`).
 
 ---
 
@@ -97,10 +103,6 @@ src/callisto/
 - [ ] Comando TCP `get` (hoje responde `ERROR no data (yet)`).
 - [ ] Integrar a CalU ao runtime usando `calport` (hoje só carregado no
       `Config`).
-- [ ] `overview_continuous` (overview em sequência contínua) ainda é esboço;
-      `overview_once` já adquire e grava o OVS.
-- [ ] Opcional: unificar dados e overview no mesmo HDF5 (`/DATA…` e
-      `/OVERVIEW…`), conforme a nota do roadmap.
 - [ ] Interface HTTP/REST (`src/callisto/api/`) ou remover o pacote vazio.
 
 ### 4. Testes e cobertura

@@ -149,6 +149,19 @@ PYTHONPATH=src python3 scripts/hw_make_products.py /tmp/run \
     --frqfile examples/frq00400.cfg --instrument BINGO
 ```
 
+Campanha completa (vários OVS + aquisição contínua) e produtos com dados e
+overview no **mesmo** HDF5:
+
+```bash
+python3 scripts/hw_campaign.py /dev/ttyUSB4 --output /tmp/camp \
+    --ovs-count 20 --acquire-seconds 240
+PYTHONPATH=src python3 scripts/hw_make_products.py \
+    --campaign /tmp/camp --unified --output data/
+```
+
+Com `[unified_hdf5]=1` no `callisto.cfg`, o daemon também grava dados e OVS no
+mesmo arquivo (`/DATA…` + `/OVERVIEW…`); ver `docs/overview_hdf5.md`.
+
 > Carregar a EEPROM é uma operação de **escrita**. Pare o daemon, faça backup
 > (`--backup`) e confira o plano antes de usar `--write`.
 

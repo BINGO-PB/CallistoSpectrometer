@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
 """scripts/hw_make_products.py
 
-Gera FITS e HDF5 a partir de uma aquisição de bancada (`sweeps.bin`
-+ `meta.json`) usando o `DataWriterEngine` do próprio pacote.
+Gera FITS e HDF5 a partir de aquisições de bancada usando o
+``DataWriterEngine`` do próprio pacote.
 
-A aquisição bruta pode ser feita em uma máquina sem dependências com
-`scripts/hw_acquire.py`; este script roda onde o pacote está instalado
-(`astropy`, `h5py`, `numpy`).
+Dois modos:
 
-Uso::
+1. Execução simples (``sweeps.bin`` + ``meta.json``)::
 
-    PYTHONPATH=src python3 scripts/hw_make_products.py rescue/evidence/<run> \
+    PYTHONPATH=src python3 scripts/hw_make_products.py RUN_DIR \
         --frqfile examples/frq00400.cfg --instrument BINGO
 
-Saída, dentro de `<run>`::
+2. Campanha gerada por ``hw_campaign.py`` (``acquire/`` + ``ovs_start/`` +
+   ``ovs_end/``), com HDF5 unificado (dados + overview no mesmo arquivo)::
 
-    data_fits/CALLISTO_<...>.fits
-    data_hdf5/CALLISTO_<...>.h5
-    writer_summary.json
+    PYTHONPATH=src python3 scripts/hw_make_products.py \
+        --campaign /tmp/campaign --unified --output data/
+
+Saída: ``data/CALLISTO_*.fits``, ``data/CALLISTO_*.h5`` (com grupos ``DATA…``
+e ``OVERVIEW…`` quando ``--unified``) e ``writer_summary.json``.
 
 Copyright BINGO Collaboration
 Last modified: 2026-11-28
@@ -35,7 +36,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT / "src"))
 
 from callisto.application.frequencies import load_frequency_program  # noqa: E402
-from callisto.domain import Config  # noqa: E402
+from callisto.domain import Config, OVSItem  # noqa: E402
 from callisto.infrastructure.writers import DataWriterEngine  # noqa: E402
 from callisto.logging_utils import logprintf  # noqa: E402
 from callisto.time_utils import utc_iso_from_us  # noqa: E402
@@ -53,7 +54,7 @@ def _validate(fits_path: Path, h5_path: Path) -> dict:
         status["dtype"] = str(data_hdu.data.dtype)
         status["header"] = {
             key: str(hdul[0].header[key])
-            for key in ("INSTRUME", "DATE-OBS", "FRQFILE")
+            for key in ("INSTRUME", "DATE-OBS", "FRQFILE", "CONTENT")
             if key in hdul[0].header
         }
         freq_hdu = next((h for h in hdul if h.name.startswith("FREQ")), None)
@@ -67,56 +68,95 @@ def _validate(fits_path: Path, h5_path: Path) -> dict:
     status["hdf5_file"] = h5_path.name
     with h5py.File(h5_path, "r") as handle:
         keys = list(handle.keys())
-        status["hdf5_keys"] = keys[:3]
+        status["hdf5_groups"] = len(keys)
+        status["hdf5_data_groups"] = sum(1 for k in keys if k.startswith("DATA"))
+        status["hdf5_overview_groups"] = sum(
+            1 for k in keys if k.startswith("OVERVIEW")
+        )
         first = handle[keys[0]]
         if isinstance(first, h5py.Group) and "matrix" in first:
-            status["hdf5_matrix_shape"] = list(first["matrix"].shape)
-        elif hasattr(first, "shape"):
-            status["hdf5_matrix_shape"] = list(first.shape)
+            status["first_group_shape"] = list(first["matrix"].shape)
     return status
 
 
+def _load_source(source: Path, campaign: bool) -> tuple[bytes, dict, Path]:
+    base = source / "acquire" if campaign else source
+    raw = (base / "sweeps.bin").read_bytes()
+    meta = json.loads((base / "meta.json").read_text(encoding="utf-8"))
+    return raw, meta, base
+
+
+def _ovs_files(source: Path) -> list[Path]:
+    files: list[Path] = []
+    for part in ("ovs_start", "ovs_end"):
+        files.extend(sorted((source / part).glob("*.bin")))
+    return files
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Gera FITS/HDF5 de uma bancada")
-    parser.add_argument("run", help="diretório com sweeps.bin e meta.json")
-    parser.add_argument("--frqfile", default=str(_REPO_ROOT / "examples/frq00400.cfg"))
+    parser = argparse.ArgumentParser(description="Gera FITS/HDF5 de bancada")
+    parser.add_argument("run", nargs="?", help="diretório com sweeps.bin/meta.json")
+    parser.add_argument("--campaign", default=None, help="diretório de campanha")
+    parser.add_argument("--output", default=None, help="destino (default: a fonte)")
+    parser.add_argument(
+        "--frqfile", default=str(_REPO_ROOT / "examples/frq00400.cfg")
+    )
     parser.add_argument("--instrument", default="BINGO")
     parser.add_argument("--samplerate", type=int, default=1)
+    parser.add_argument("--filetime", type=int, default=86400)
+    parser.add_argument(
+        "--unified",
+        action="store_true",
+        help="dados e OVS no mesmo HDF5 (/DATA… + /OVERVIEW…)",
+    )
+    parser.add_argument("--ovs-f0", type=float, default=45.0)
+    parser.add_argument("--ovs-step", type=float, default=0.0625)
     parser.add_argument("--formats", default="fits,hdf5")
     args = parser.parse_args(argv)
 
-    run = Path(args.run).resolve()
-    raw = (run / "sweeps.bin").read_bytes()
-    meta = json.loads((run / "meta.json").read_text(encoding="utf-8"))
+    if bool(args.run) == bool(args.campaign):
+        print("❌ informe RUN_DIR ou --campaign (um e apenas um)", file=sys.stderr)
+        return 1
+
+    campaign = bool(args.campaign)
+    source = Path(args.campaign or args.run).resolve()
+    raw, meta, _base = _load_source(source, campaign)
     program = load_frequency_program(args.frqfile)
     freqs = [float(f) for f in program.channels]
     if not freqs:
         print("❌ tabela de frequências vazia", file=sys.stderr)
         return 1
 
-    started = datetime.fromisoformat(meta["created_utc"])
-    ts_us = int(started.timestamp() * 1_000_000)
+    out = Path(args.output).resolve() if args.output else source
+    data_dir = out / "data"
+    ovs_dir = out / "ovs"
+    data_dir.mkdir(parents=True, exist_ok=True)
+
+    created = datetime.fromisoformat(meta.get("created_utc") or meta.get("started_utc"))
+    base_ts_us = int(created.timestamp() * 1_000_000)
     summary: dict = {
-        "run": str(run),
+        "source": str(source),
+        "campaign": campaign,
+        "unified": args.unified,
         "sweeps": len(raw) // len(freqs),
         "n_channels": len(freqs),
+        "ovs_files": len(_ovs_files(source)) if campaign else 0,
         "files": {},
     }
 
     for fmt in [f.strip() for f in args.formats.split(",") if f.strip()]:
-        outdir = run / f"data_{fmt}"
-        outdir.mkdir(parents=True, exist_ok=True)
         config = Config(
-            datadir=str(outdir),
-            ovsdir=str(outdir),
-            logdir=str(run / "log"),
+            datadir=str(data_dir),
+            ovsdir=str(ovs_dir),
+            logdir=str(out / "log"),
             frqfile=args.frqfile,
             nchannels=len(freqs),
-            filetime=3600,
+            filetime=args.filetime,
             output_format=fmt,
             instrument=args.instrument,
             samplerate=args.samplerate,
-            titlecomment=f"bench acquisition {meta['created_utc']}",
+            unified_hdf5=args.unified,
+            titlecomment=f"bench campaign {created.isoformat(timespec='seconds')}",
         )
         engine = DataWriterEngine(
             config=config,
@@ -124,21 +164,31 @@ def main(argv: list[str] | None = None) -> int:
             utc_iso_from_us=utc_iso_from_us,
             logger=logprintf,
         )
-        engine.write_data_buffer(raw, ts_us)
+        engine.write_data_buffer(raw, base_ts_us)
+
+        if campaign and fmt in ("hdf5", "both"):
+            for index, path in enumerate(_ovs_files(source)):
+                values = path.read_bytes()
+                points = [
+                    OVSItem(freq=args.ovs_f0 + i * args.ovs_step, value=int(v))
+                    for i, v in enumerate(values)
+                ]
+                engine.save_overview_hdf5(points, int(created.timestamp()) + index + 1)
+
         summary["files"][fmt] = sorted(
-            str(path) for pattern in ("*.fits", "*.h5") for path in outdir.glob(pattern)
+            str(p) for pattern in ("*.fits", "*.h5") for p in data_dir.glob(pattern)
         )
 
-    fits_files = summary["files"].get("fits") or []
-    h5_files = summary["files"].get("hdf5") or []
+    fits_files = [f for f in summary["files"].get("fits", []) if f.endswith(".fits")]
+    h5_files = [f for f in summary["files"].get("hdf5", []) if f.endswith(".h5")]
     if fits_files and h5_files:
         summary["validation"] = _validate(Path(fits_files[0]), Path(h5_files[0]))
         print(json.dumps(summary["validation"], indent=2, ensure_ascii=False))
 
-    (run / "writer_summary.json").write_text(
+    (out / "writer_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    print(f"📝 {run / 'writer_summary.json'}")
+    print(f"📝 {out / 'writer_summary.json'}")
     return 0
 
 

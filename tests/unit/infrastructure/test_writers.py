@@ -76,6 +76,30 @@ def test_output_format_both_writes_fits_and_hdf5(tmp_path) -> None:
     assert list(data_dir.glob("*.h5"))
 
 
+def test_unified_hdf5_puts_data_and_overview_in_same_file(tmp_path) -> None:
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    from callisto.domain import OVSItem
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.unified_hdf5 = True
+
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+    engine.save_overview_hdf5(
+        [OVSItem(freq=10.0, value=1), OVSItem(freq=20.0, value=2)], 1
+    )
+
+    files = sorted(Path(cfg.datadir).glob("*.h5"))
+    assert len(files) == 1
+    with h5py.File(files[0], "r") as handle:
+        keys = list(handle.keys())
+    assert any(key.startswith("DATA") for key in keys)
+    assert any(key.startswith("OVERVIEW") for key in keys)
+    assert not list(Path(cfg.ovsdir).glob("*.h5"))
+
+
 def test_build_matrix_and_axes(tmp_path) -> None:
     pytest.importorskip("numpy")
 

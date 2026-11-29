@@ -100,6 +100,9 @@ class _PythonDaemon:
         # acquisition state
         self._acq_thread: threading.Thread | None = None
         self._acq_stop = threading.Event()
+        # continuous overview state
+        self._ovs_thread: threading.Thread | None = None
+        self._ovs_stop = threading.Event()
         # Characters consumed while waiting for the start acknowledgement,
         # pushed back so the acquisition loop sees them again.
         self._pending_chars: deque[str] = deque()
@@ -749,18 +752,54 @@ class _PythonDaemon:
             if was_running:
                 self.start_recording()
 
-    def overview_continuous(self) -> bool:
-        # For now we simply report that HDF5 backend is available if it
-        # can be initialised; acquisition itself is not implemented yet.
-        ok = self._writer.hdf5_init()
-        if ok:
-            logprintf(2, "Continuous overview requested (Python daemon)")
-        return ok
+    def overview_continuous(
+        self, count: int | None = None, interval_s: float = 0.0
+    ) -> bool:
+        """Executa overviews em sequência até ``overview_off`` (ou *count*).
+
+        Devolve ``False`` quando o backend HDF5 não está disponível.
+        """
+
+        if self._ovs_thread is not None and self._ovs_thread.is_alive():
+            return True
+        if not self._writer.hdf5_init():
+            return False
+        self._ovs_stop.clear()
+        self._ovs_thread = threading.Thread(
+            target=self._overview_loop,
+            args=(count, interval_s),
+            name="callisto-overview",
+            daemon=True,
+        )
+        self._ovs_thread.start()
+        logprintf(
+            2,
+            "Continuous overview started (count=%s, interval=%.1fs)",
+            "unlimited" if count is None else count,
+            interval_s,
+        )
+        return True
+
+    def _overview_loop(self, count: int | None, interval_s: float) -> None:
+        executed = 0
+        while not self._ovs_stop.is_set() and not self._stop_event.is_set():
+            if count is not None and executed >= count:
+                break
+            self.overview_once()
+            executed += 1
+            if self._ovs_stop.wait(timeout=max(0.0, interval_s)):
+                break
+        logprintf(2, "Continuous overview finished after %d cycle(s)", executed)
 
     def overview_off(self) -> None:
         logprintf(2, "Stopping continuous overview (Python daemon)")
-        # No-op for now; state machine can be extended later.
-        self._state = RUNNING if self._state != STOPPED else STOPPED
+        self._ovs_stop.set()
+        thread = self._ovs_thread
+        if thread is not None:
+            thread.join(timeout=10.0)
+            self._ovs_thread = None
+        if self._state == OVERVIEW and self._acq_thread is None:
+            self._state = STOPPED
 
     # --- scheduler --------------------------------------------------------
 

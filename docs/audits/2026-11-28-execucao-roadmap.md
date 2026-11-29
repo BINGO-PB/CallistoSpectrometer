@@ -228,6 +228,21 @@ Testes: 5 de seleção do agendador, 2 do overview (backend falso) e 2 do writer
 Pendências mantidas: `overview_continuous` (sequência contínua) e a
 possibilidade de unificar dados e overview no mesmo HDF5.
 
+### 2.13 Overview contínuo, HDF5 unificado e campanha de 30 min
+
+- **`overview_continuous(count, interval_s)`**: executa `overview_once` em
+  thread própria até `overview_off()`; cada ciclo pausa/retoma a aquisição.
+- **`unified_hdf5=1`**: dados e OVS no mesmo arquivo `CALLISTO_*.h5`, com
+  grupos `DATA%05d` e `OVERVIEW%05d` e rotação comum (teste dedicado).
+- **`scripts/hw_campaign.py`** (stdlib): N overviews no início, aquisição
+  contínua com o programa de frequências e N overviews no final.
+- **`hw_make_products.py --campaign --unified`**: gera FITS e HDF5 unificado a
+  partir da campanha.
+- Teste sintético do pipeline unificado: FITS com `CONTENT`, HDF5 com
+  1 grupo `DATA` + 2 grupos `OVERVIEW` no mesmo arquivo.
+
+Suíte em **132 testes**; `ruff`/`mypy` limpos.
+
 ---
 
 ## 3. O que ficou pendente

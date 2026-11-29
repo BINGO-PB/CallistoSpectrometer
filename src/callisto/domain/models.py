@@ -73,6 +73,9 @@ class Config(BaseModel):
     autostart: bool = False
     instrument: str = "CALLISTO"
     output_format: str = "fits"
+    # Quando verdadeiro, dados e spectral overview vão para o MESMO arquivo
+    # HDF5 (grupos /DATA… e /OVERVIEW…), com rotação comum.
+    unified_hdf5: bool = False
 
     # Fields closely mirroring the legacy ``callisto.cfg`` keys ------------------
     rxcomport: str = "/dev/ttyUSB0"

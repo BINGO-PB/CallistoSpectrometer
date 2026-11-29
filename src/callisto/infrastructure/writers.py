@@ -469,6 +469,11 @@ class DataWriterEngine:
             self._ovs_hdf5_current_start = ts_us
             self._ovs_hdf5_current_path = self._overview_hdf5_new_path(ts_us)
 
+    def _unified_hdf5(self) -> bool:
+        """``True`` quando dados e overview compartilham o mesmo arquivo HDF5."""
+
+        return bool(getattr(self._config, "unified_hdf5", False))
+
     def save_overview_hdf5(self, points: list[OVSItem], ts_epoch: int) -> None:
         if not points:
             return
@@ -476,8 +481,16 @@ class DataWriterEngine:
             return
 
         ts_us = int(ts_epoch * 1_000_000)
-        self._overview_hdf5_rotate_if_needed(ts_us)
-        os.makedirs(self._config.ovsdir, exist_ok=True)
+        if self._unified_hdf5():
+            # Mesmo arquivo (e mesma rotação) dos dados de aquisição.
+            self._hdf5_rotate_if_needed(ts_us)
+            target_dir = self._config.datadir
+            path = self._hdf5_current_path
+        else:
+            self._overview_hdf5_rotate_if_needed(ts_us)
+            target_dir = self._config.ovsdir
+            path = self._ovs_hdf5_current_path
+        os.makedirs(target_dir, exist_ok=True)
 
         np = importlib.import_module("numpy")
         freqs = np.array([float(p.freq) for p in points], dtype=np.float64)
@@ -486,7 +499,6 @@ class DataWriterEngine:
         timestamps_iso = np.array([self._utc_iso_from_us(ts_us)], dtype="S32")
         attrs = self._hdf5_prepare_overview_attrs(ts_us)
 
-        path = self._ovs_hdf5_current_path
         if path is None:  # pragma: no cover - defensive
             self._logger(0, "No HDF5 overview path available; dropping point", None)
             return

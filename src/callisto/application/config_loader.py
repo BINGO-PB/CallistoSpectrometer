@@ -105,6 +105,7 @@ def _apply_cfg_pair(cfg: Config, key: str, value: str) -> Config:
         "detector_sens": "detector_sens",
         "autostart": "autostart",
         "outputformat": "output_format",
+        "unified_hdf5": "unified_hdf5",
         "net_port": "net_port",
         "schedulefile": "schedulefile",
         "datapath": "datadir",

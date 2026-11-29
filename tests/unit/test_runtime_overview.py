@@ -91,6 +91,32 @@ def test_overview_once_acquires_and_saves_hdf5(tmp_path: Path) -> None:
     assert ID_QUERY in backend.writes
 
 
+def test_overview_continuous_runs_requested_cycles(tmp_path: Path) -> None:
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    backend = _FakeSerial(nchan=3, value=0x05)
+    cfg = Config(
+        datadir=str(tmp_path / "data"),
+        ovsdir=str(tmp_path / "ovs"),
+        filetime=60,
+        frqfile="",
+        overview_start_mhz=200.0,
+        overview_channels=3,
+    )
+    daemon = _PythonDaemon(cfg, schedule=[], serial_backend=backend)
+
+    assert daemon.overview_continuous(count=2) is True
+    assert daemon._ovs_thread is not None
+    daemon._ovs_thread.join(timeout=10.0)
+    daemon.overview_off()
+
+    files = sorted((tmp_path / "ovs").glob("OVS_*.h5"))
+    assert files
+    with h5py.File(files[0], "r") as handle:
+        assert len(list(handle.keys())) == 2
+
+
 def test_overview_returns_empty_without_handshake(tmp_path: Path) -> None:
     class _Silent(_FakeSerial):
         def write(self, payload: str) -> None:

@@ -76,6 +76,37 @@ with h5py.File("overview/OVS_BINGO_YYYYmmdd_HHMMSS.h5") as f:
 PY
 ```
 
+## Modo unificado (`unified_hdf5=1`)
+
+Com `[unified_hdf5]=1` no `callisto.cfg`, dados e overview vão para o **mesmo**
+arquivo `CALLISTO_<INSTRUME>_<ts>.h5` em `datadir`, com hierarquias separadas:
+
+```
+CALLISTO_BINGO_20261129_000000.h5
+├── DATA00000      (matrix uint8, nsweeps x nchan)
+├── DATA00001      …
+├── OVERVIEW00000  (matrix float64 1 x nchan_ovs)
+└── OVERVIEW00001  …
+```
+
+- A rotação (`filetime`) é comum: os grupos `OVERVIEW…` acompanham o arquivo
+  de dados corrente.
+- Sem a opção, o OVS continua em `ovsdir/OVS_<INSTRUME>_<ts>.h5`.
+- `overview_once` cria o arquivo se ainda não houver dados.
+
+## Overview contínuo
+
+`overview_continuous(count=None, interval_s=0)` executa `overview_once` em uma
+thread (`callisto-overview`) até `overview_off()`:
+
+- `count` limita o número de ciclos (`None` = sem limite);
+- `interval_s` é a pausa entre ciclos (`0` = back-to-back);
+- cada ciclo pausa/retoma a aquisição contínua;
+- o comando TCP `overview-continuous` usa os defaults (ilimitado).
+
+Com `unified_hdf5=1`, cada ciclo vira um grupo `OVERVIEW%05d` no arquivo de
+dados.
+
 ## Decisão pendente (TODO)
 
 O `TODO.md` registra a possibilidade de **dados e overview no mesmo arquivo
