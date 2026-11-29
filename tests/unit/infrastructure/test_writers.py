@@ -455,7 +455,7 @@ def test_filetime_positivo_ainda_rotaciona(tmp_path) -> None:
 
     engine.start_run(1_000_000)
     primeiro = engine._hdf5_current_path
-    engine.start_run(1_000_000 + 5 * 1_000_000)   # 5 s: mesmo arquivo
+    engine.start_run(1_000_000 + 5 * 1_000_000)  # 5 s: mesmo arquivo
     assert engine._hdf5_current_path == primeiro
     engine.start_run(1_000_000 + 11 * 1_000_000)  # 11 s: rotaciona
     assert engine._hdf5_current_path != primeiro
