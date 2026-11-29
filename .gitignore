@@ -12,6 +12,7 @@ pip-wheel-metadata/
 
 # --- Ambientes virtuais ---
 .venv/
+.venv*/
 venv/
 env/
 ENV/
