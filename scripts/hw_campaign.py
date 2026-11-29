@@ -204,15 +204,15 @@ def _run_acquisition(
     port.query("S0\r", 1.5)
 
     (outdir / "sweeps.bin").write_bytes(b"".join(sweeps))
-    durations = [
-        round(timings[i] - timings[i - 1], 3) for i in range(1, len(timings))
-    ]
+    durations = [round(timings[i] - timings[i - 1], 3) for i in range(1, len(timings))]
     meta = {
         "program": program,
         "n_channels": n_channels,
         "sweeps": len(sweeps),
         "duration_s": round(seconds, 1),
-        "mean_sweep_s": round(sum(durations) / len(durations), 3) if durations else None,
+        "mean_sweep_s": round(sum(durations) / len(durations), 3)
+        if durations
+        else None,
         "sweep_durations_s": durations,
         "messages": reader.messages,
         "stats": [_stats(s) for s in sweeps],
@@ -242,28 +242,47 @@ def main(argv: list[str] | None = None) -> int:
     started = datetime.now(timezone.utc)
     t0 = time.monotonic()
 
-    print(f"campanha em {args.port}: {args.ovs_count} OVS + "
-          f"{args.acquire_seconds:.0f}s + {args.ovs_count} OVS")
+    print(
+        f"campanha em {args.port}: {args.ovs_count} OVS + "
+        f"{args.acquire_seconds:.0f}s + {args.ovs_count} OVS"
+    )
     port = SerialPort(args.port, args.baud)
     port.open()
-    summary: dict = {"started_utc": started.isoformat(timespec="seconds"), "port": args.port}
+    summary: dict = {
+        "started_utc": started.isoformat(timespec="seconds"),
+        "port": args.port,
+    }
     try:
         print(f"\n[1/3] {args.ovs_count} overviews iniciais")
         _run_overviews(
-            port, args.ovs_f0, args.ovs_channels, args.delay,
-            args.ovs_count, out / "ovs_start", "ovs",
+            port,
+            args.ovs_f0,
+            args.ovs_channels,
+            args.delay,
+            args.ovs_count,
+            out / "ovs_start",
+            "ovs",
         )
 
         print(f"\n[2/3] aquisição contínua por {args.acquire_seconds:.0f}s")
         summary["acquisition"] = _run_acquisition(
-            port, args.data_f0, args.data_channels, args.delay,
-            args.acquire_seconds, out / "acquire",
+            port,
+            args.data_f0,
+            args.data_channels,
+            args.delay,
+            args.acquire_seconds,
+            out / "acquire",
         )
 
         print(f"\n[3/3] {args.ovs_count} overviews finais")
         _run_overviews(
-            port, args.ovs_f0, args.ovs_channels, args.delay,
-            args.ovs_count, out / "ovs_end", "ovs",
+            port,
+            args.ovs_f0,
+            args.ovs_channels,
+            args.delay,
+            args.ovs_count,
+            out / "ovs_end",
+            "ovs",
         )
     finally:
         port.close()
