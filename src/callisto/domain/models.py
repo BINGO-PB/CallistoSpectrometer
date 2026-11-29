@@ -94,6 +94,11 @@ class Config(BaseModel):
     mid_band: float = 450.0
     detector_sens: float = 25.4
 
+    # Spectral overview (measurement mode 8): varredura de banda completa.
+    overview_start_mhz: float = 45.0
+    overview_channels: int = 13120
+    overview_delay_ms: int = 2
+
     # ZeroMQ PUB (optional). When empty, streaming is disabled.
     zmq_pub_endpoint: str = ""
     zmq_pub_bind: bool = True

@@ -28,6 +28,15 @@ estão em `src/callisto/infrastructure/resources/*.json`.
       `frq00400.cfg`/`ttyUSB4`, firmware V1.8, 400 canais).
 - [x] `uv`: `[dependency-groups]` e `uv.lock`.
 - [x] CI com matriz Python 3.10–3.13.
+- [x] `output_format=both`: grava FITS e HDF5 no mesmo ciclo, com caminhos e
+      sequências independentes por backend.
+- [x] `overview_once` real: sweep de banda completa (`T0/M/F0/L/%4`), conversão
+      em `OVSItem` e gravação `OVS_*.h5` (pausa/retoma a aquisição).
+- [x] Agendador não executa o histórico do dia na inicialização (aplica só o
+      grupo vigente) e limpa as entradas na virada do dia UTC.
+- [x] `config/scheduler_24h.cfg`: 120 overviews/dia (24 blocos × 5) + start à
+      meia-noite local (03:00 UTC).
+- [x] `docs/overview_hdf5.md`: formato do OVS e estrutura HDF5 verificados.
 
 ---
 
@@ -88,7 +97,10 @@ src/callisto/
 - [ ] Comando TCP `get` (hoje responde `ERROR no data (yet)`).
 - [ ] Integrar a CalU ao runtime usando `calport` (hoje só carregado no
       `Config`).
-- [ ] `overview_once`/`overview_continuous` no daemon Python ainda são esboço.
+- [ ] `overview_continuous` (overview em sequência contínua) ainda é esboço;
+      `overview_once` já adquire e grava o OVS.
+- [ ] Opcional: unificar dados e overview no mesmo HDF5 (`/DATA…` e
+      `/OVERVIEW…`), conforme a nota do roadmap.
 - [ ] Interface HTTP/REST (`src/callisto/api/`) ou remover o pacote vazio.
 
 ### 4. Testes e cobertura
@@ -140,7 +152,8 @@ Marcadores em `tests/hardware/`; ver `tests/hardware/README.md`.
     - hdf5 com a seguinte estrutura semelhante ao projeto bingo-sdhdf:
         - Observação mno modo sky é gravada da hierarquia `astronomy` observações em modos hot, warm, cold são armazenadas em calibração. 
         - Metadados da observação indicam SKY, COLD, WARM, HOT, eixo de frequencias e eixo temporal em segundos + t_start. Unidade de tempo nos metadados.
-        - Uma observação reutiliza a mesma estrutura hdf ao longo de 24h, quando arquivo é rotacionado, 
+        - Uma observação reutiliza a mesma estrutura hdf ao longo de 24h, quando arquivo é rotacionado.
+        - Dados de spectral overview e pograma de frequencia podem ocupar o mesmo arpuivo hdf, em hierarquias próprias com seu eixo temporal continuo e frequencia constante.
 
 ---
 

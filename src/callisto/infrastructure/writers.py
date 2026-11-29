@@ -43,6 +43,10 @@ class DataWriterEngine:
         self._fits_current_start = 0
         self._fits_seq = 0
 
+        self._hdf5_current_path: str | None = None
+        self._hdf5_current_start = 0
+        self._hdf5_seq = 0
+
         self._ovs_hdf5_current_path: str | None = None
         self._ovs_hdf5_current_start = 0
         self._ovs_hdf5_seq = 0
@@ -90,6 +94,8 @@ class DataWriterEngine:
     @staticmethod
     def normalized_output_format(value: str) -> str:
         v = (value or "fits").strip().lower()
+        if v in ("both", "fits+hdf5", "fits,hdf5"):
+            return "both"
         if v in ("hdf5", "h5"):
             return "hdf5"
         return "fits"
@@ -121,13 +127,27 @@ class DataWriterEngine:
             ts_us / 1_000_000, tz=datetime.timezone.utc
         )
         stamp = dt.strftime("%Y%m%d_%H%M%S")
-        ext = (
-            "h5"
-            if self.normalized_output_format(self._config.output_format) == "hdf5"
-            else "fits"
-        )
-        name = f"CALLISTO_{self._config.instrument}_{stamp}.{ext}"
+        name = f"CALLISTO_{self._config.instrument}_{stamp}.fits"
         return os.path.join(self._config.datadir, name)
+
+    def _hdf5_new_path(self, ts_us: int) -> str:
+        dt = datetime.datetime.fromtimestamp(
+            ts_us / 1_000_000, tz=datetime.timezone.utc
+        )
+        stamp = dt.strftime("%Y%m%d_%H%M%S")
+        name = f"CALLISTO_{self._config.instrument}_{stamp}.h5"
+        return os.path.join(self._config.datadir, name)
+
+    def _hdf5_rotate_if_needed(self, ts_us: int) -> None:
+        if self._hdf5_current_path is None or self._hdf5_current_start <= 0:
+            self._hdf5_current_start = ts_us
+            self._hdf5_current_path = self._hdf5_new_path(ts_us)
+            return
+
+        elapsed = (ts_us - self._hdf5_current_start) / 1_000_000
+        if elapsed >= max(1, int(self._config.filetime)):
+            self._hdf5_current_start = ts_us
+            self._hdf5_current_path = self._hdf5_new_path(ts_us)
 
     @staticmethod
     def _docs_candidates(filename: str) -> list[str]:
@@ -374,7 +394,7 @@ class DataWriterEngine:
         if not buf_bytes:
             return
 
-        self._fits_rotate_if_needed(ts_us)
+        self._hdf5_rotate_if_needed(ts_us)
         os.makedirs(self._config.datadir, exist_ok=True)
 
         matrix, freqs, timestamps_us, timestamps_iso = self._build_matrix_and_axes(
@@ -382,9 +402,12 @@ class DataWriterEngine:
         )
         attrs = self._hdf5_prepare_attrs(ts_us)
 
-        path = self._fits_current_path
-        group_name = f"DATA{self._fits_seq:05d}"
-        self._fits_seq += 1
+        path = self._hdf5_current_path
+        if path is None:  # pragma: no cover - defensive
+            self._logger(0, "No HDF5 data path available; dropping buffer", None)
+            return
+        group_name = f"DATA{self._hdf5_seq:05d}"
+        self._hdf5_seq += 1
 
         with self._h5py.File(path, "a") as h5f:
             grp = h5f.create_group(group_name)
@@ -418,14 +441,14 @@ class DataWriterEngine:
                 self._logger(1, "ZMQ publish failed: %s", e)
 
         backend = self.normalized_output_format(self._config.output_format)
-        if backend == "hdf5":
-            if self._h5py is None and not self.hdf5_init():
-                return
-            self._hdf5_write_buffer(buf_bytes, ts_us)
-        else:
+        if backend in ("fits", "both"):
             if self._astropy_fits is None and not self.fits_init():
                 return
             self._fits_write_buffer(buf_bytes, ts_us)
+        if backend in ("hdf5", "both"):
+            if self._h5py is None and not self.hdf5_init():
+                return
+            self._hdf5_write_buffer(buf_bytes, ts_us)
 
     def _overview_hdf5_new_path(self, ts_us: int) -> str:
         dt = datetime.datetime.fromtimestamp(
@@ -448,6 +471,8 @@ class DataWriterEngine:
 
     def save_overview_hdf5(self, points: list[OVSItem], ts_epoch: int) -> None:
         if not points:
+            return
+        if self._h5py is None and not self.hdf5_init():
             return
 
         ts_us = int(ts_epoch * 1_000_000)

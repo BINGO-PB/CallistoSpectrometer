@@ -22,6 +22,7 @@ from collections.abc import Callable
 from .application import control as app_control
 from .application.config_loader import load_config, load_schedule_file
 from .application.frequencies import load_frequency_program
+from .application.verify import SerialBackend
 from .constants import (
     DATA_END,
     DATA_FORMAT_HEX8,
@@ -41,7 +42,7 @@ from .constants import (
     TUNER_MAX_MHZ,
     TUNER_MIN_MHZ,
 )
-from .domain import Config, ScheduleEntry
+from .domain import Config, OVSItem, ScheduleEntry
 from .infrastructure.serial_backend import AsyncSerialBackend
 from .infrastructure.writers import DataWriterEngine
 from .logging_utils import logprintf, setup_file_logging
@@ -65,6 +66,7 @@ class _PythonDaemon:
         cfg: Config,
         schedule: list[ScheduleEntry],
         base_dir: str = "",
+        serial_backend: SerialBackend | None = None,
     ):
         self._cfg = cfg
         self._schedule = list(schedule)
@@ -83,7 +85,11 @@ class _PythonDaemon:
         if freqs and self._cfg.nchannels != len(freqs):
             self._cfg = self._cfg.model_copy(update={"nchannels": len(freqs)})
 
-        self._serial = AsyncSerialBackend(logprintf)
+        self._serial = (
+            serial_backend
+            if serial_backend is not None
+            else AsyncSerialBackend(logprintf)
+        )
         self._writer = DataWriterEngine(
             config=self._cfg,
             get_channel_frequencies=self._get_channel_frequencies,
@@ -620,11 +626,128 @@ class _PythonDaemon:
         self._close_serial()
         self._state = STOPPED
 
+    def _collect_samples(self, nchan: int, timeout: float) -> bytes:
+        """Lê um único sweep do fluxo ``%4`` até completar *nchan* amostras."""
+
+        samples = bytearray()
+        nibbles: list[str] = []
+        in_message = False
+        after_message = False
+        message: list[str] = []
+        deadline = time.time() + max(1.0, float(timeout))
+
+        while len(samples) < nchan and time.time() < deadline:
+            ch = self._serial.read_char(timeout=0.2)
+            if ch is None:
+                continue
+
+            if in_message:
+                if ch == MESSAGE_END:
+                    logprintf(3, "Firmware message: %s", "".join(message))
+                    in_message = False
+                    message.clear()
+                    after_message = True
+                elif len(message) < MAX_MESSAGE:
+                    message.append(ch)
+                continue
+
+            if ch == MESSAGE_START:
+                in_message = True
+                message.clear()
+                continue
+
+            if after_message and ch == DATA_START:
+                after_message = False
+                continue
+            after_message = False
+
+            if ch == EEPROM_READY:
+                continue
+            if ch == DATA_END:
+                nibbles.clear()
+                continue
+            if ch not in _HEX_DIGITS:
+                continue
+
+            nibbles.append(ch)
+            if len(nibbles) < DATA_HEX_DIGITS:
+                continue
+            samples.append(int("".join(nibbles), 16) & 0xFF)
+            nibbles.clear()
+
+        return bytes(samples)
+
+    def _acquire_overview_sweep(self, timeout: float = 180.0) -> list[OVSItem]:
+        """Adquire um sweep de banda completa para o spectral overview."""
+
+        start = float(getattr(self._cfg, "overview_start_mhz", 45.0) or 45.0)
+        nchan = max(1, int(getattr(self._cfg, "overview_channels", 13120) or 1))
+        delay = max(1, int(getattr(self._cfg, "overview_delay_ms", 2) or 1))
+
+        if not self._open_serial():
+            return []
+        try:
+            if not self._serial_handshake():
+                logprintf(0, "Overview aborted: no handshake", None)
+                return []
+            self._drain_serial()
+            program = [
+                "T0",
+                f"M{delay}",
+                f"F0{start:07.3f}",
+                f"L{nchan}",
+                DATA_FORMAT_HEX8,
+            ]
+            logprintf(2, "Overview program: %s", " ".join(program))
+            for command in program:
+                self._serial.write(f"{command}\r")
+                time.sleep(0.05)
+            self._serial.write("P2\r")
+            time.sleep(0.05)
+            self._serial.write("S1\r")
+
+            samples = self._collect_samples(nchan, timeout)
+            if len(samples) < nchan:
+                logprintf(
+                    1,
+                    "Overview incomplete: %d/%d samples",
+                    len(samples),
+                    nchan,
+                )
+                return []
+            step = 0.0625  # resolução do sintetizador (62.5 kHz)
+            return [
+                OVSItem(freq=start + index * step, value=int(value))
+                for index, value in enumerate(samples)
+            ]
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(0, "Spectral overview failed: %s", exc)
+            return []
+        finally:
+            self._close_serial()
+
     def overview_once(self) -> None:
+        """Executa um spectral overview e persiste o resultado em HDF5.
+
+        A aquisição contínua, se estiver ativa, é pausada e retomada em
+        volta do sweep: o controlador serial é único.
+        """
+
         logprintf(2, "Starting one-shot spectral overview (Python daemon)")
-        # Future work: command the hardware to perform an overview and
-        # persist the result via DataWriterEngine.save_overview_hdf5.
-        self._state = OVERVIEW
+        was_running = self._state == RUNNING
+        if was_running:
+            self.stop_recording()
+        try:
+            points = self._acquire_overview_sweep()
+            if points:
+                self._writer.save_overview_hdf5(points, int(time.time()))
+                logprintf(2, "Spectral overview saved (%d channels)", len(points))
+            else:
+                logprintf(1, "Spectral overview produced no data", None)
+        finally:
+            self._state = OVERVIEW
+            if was_running:
+                self.start_recording()
 
     def overview_continuous(self) -> bool:
         # For now we simply report that HDF5 backend is available if it
@@ -649,23 +772,58 @@ class _PythonDaemon:
         elif entry.action == 8:
             self.overview_once()
 
+    @staticmethod
+    def _select_due_entries(
+        schedule: list[ScheduleEntry],
+        t_sec: int,
+        applied: set[int],
+        first_pass: bool,
+    ) -> tuple[list[int], set[int]]:
+        """Seleciona as entradas devidas para ``t_sec``.
+
+        Na primeira passada, entradas antigas do dia são descartadas em vez de
+        executadas em bloco: apenas o grupo com o maior ``t`` já vencido é
+        aplicado (é o estado vigente). Retorna ``(devidas, descartadas)``.
+        """
+
+        due = [
+            idx
+            for idx, entry in enumerate(schedule)
+            if idx not in applied and t_sec >= entry.t
+        ]
+        skipped: set[int] = set()
+        if first_pass and due:
+            latest = max(schedule[idx].t for idx in due)
+            skipped = {idx for idx in due if schedule[idx].t < latest}
+            due = [idx for idx in due if schedule[idx].t >= latest]
+        return due, skipped
+
     def _scheduler_loop(self) -> None:
         applied: set[int] = set()
+        first_pass = True
+        last_t_sec = -1
         while not self._stop_event.is_set():
             now = time.gmtime()
             t_sec = now.tm_hour * 3600 + now.tm_min * 60 + now.tm_sec
-            for idx, entry in enumerate(self._schedule):
-                if idx in applied:
-                    continue
-                if t_sec >= entry.t:
-                    logprintf(
-                        2,
-                        "Applying schedule entry t=%d action=%d",
-                        entry.t,
-                        entry.action,
-                    )
-                    self._apply_schedule_action(entry)
-                    applied.add(idx)
+            if t_sec < last_t_sec:  # virada do dia (UTC)
+                applied.clear()
+            last_t_sec = t_sec
+
+            due, skipped = self._select_due_entries(
+                self._schedule, t_sec, applied, first_pass
+            )
+            applied |= skipped
+            for idx in due:
+                entry = self._schedule[idx]
+                logprintf(
+                    2,
+                    "Applying schedule entry t=%d action=%d",
+                    entry.t,
+                    entry.action,
+                )
+                self._apply_schedule_action(entry)
+                applied.add(idx)
+            first_pass = False
             self._stop_event.wait(timeout=SCHEDULE_CHECK_INTERVAL)
 
     # --- TCP control server ----------------------------------------------

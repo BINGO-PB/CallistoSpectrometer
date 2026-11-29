@@ -1,0 +1,107 @@
+"""tests/unit/test_runtime_overview.py
+
+Teste do spectral overview com backend serial falso (sem hardware).
+
+Copyright BINGO Collaboration
+Last modified: 2026-11-28
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from callisto.constants import ID_QUERY, RESET_STRING
+from callisto.domain import Config
+from callisto.runtime import _PythonDaemon
+
+
+class _FakeSerial:
+    """Responde ao handshake e entrega um sweep de ``nchan`` amostras."""
+
+    def __init__(self, nchan: int, value: int = 0x0A) -> None:
+        self._buffer = ""
+        self._nchan = nchan
+        self._value = value
+        self.writes: list[str] = []
+        self.started = 0
+        self.stopped = 0
+
+    def start(self, port: str, baudrate: int = 115200) -> bool:
+        self.started += 1
+        return True
+
+    def stop(self) -> None:
+        self.stopped += 1
+
+    def write(self, payload: str) -> None:
+        self.writes.append(payload)
+        if payload == RESET_STRING:
+            self._buffer += "$CRX:Stopped\r"
+        elif payload == "P2\r":
+            self._buffer += "$CRX:Started\r2" + f"{self._value:02x}" * self._nchan
+
+    def read_char(self, timeout: float = 1.0) -> str | None:
+        if not self._buffer:
+            return None
+        char, self._buffer = self._buffer[0], self._buffer[1:]
+        return char
+
+
+def test_overview_once_acquires_and_saves_hdf5(tmp_path: Path) -> None:
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    backend = _FakeSerial(nchan=4, value=0x0A)
+    cfg = Config(
+        datadir=str(tmp_path / "data"),
+        ovsdir=str(tmp_path / "ovs"),
+        filetime=60,
+        frqfile="",
+        overview_start_mhz=100.0,
+        overview_channels=4,
+        overview_delay_ms=2,
+    )
+    daemon = _PythonDaemon(
+        cfg, schedule=[], base_dir=str(tmp_path), serial_backend=backend
+    )
+
+    daemon.overview_once()
+
+    files = sorted((tmp_path / "ovs").glob("OVS_*.h5"))
+    assert files, "nenhum arquivo OVS gerado"
+    with h5py.File(files[0], "r") as handle:
+        (group_name,) = list(handle.keys())
+        group = handle[group_name]
+        assert group["matrix"].shape == (1, 4)
+        assert group["frequencies_mhz"][:].tolist() == [
+            100.0,
+            100.0625,
+            100.125,
+            100.1875,
+        ]
+        assert group["matrix"][0].tolist() == [10.0, 10.0, 10.0, 10.0]
+        assert group.attrs["COLUMNS"] == "frequency_mhz,amplitude"
+
+    assert backend.started == 1
+    assert backend.stopped == 1
+    assert "L4\r" in backend.writes
+    assert "F0100.000\r" in backend.writes
+    assert ID_QUERY in backend.writes
+
+
+def test_overview_returns_empty_without_handshake(tmp_path: Path) -> None:
+    class _Silent(_FakeSerial):
+        def write(self, payload: str) -> None:
+            self.writes.append(payload)
+
+    daemon = _PythonDaemon(
+        Config(ovsdir=str(tmp_path / "ovs"), frqfile="", overview_channels=4),
+        schedule=[],
+        serial_backend=_Silent(4),
+    )
+
+    daemon.overview_once()
+
+    assert not list((tmp_path / "ovs").glob("*.h5"))

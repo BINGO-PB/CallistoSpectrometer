@@ -18,6 +18,7 @@ hexagonais.
 architecture
 configurations
 protocol_reference
+overview_hdf5
 ```
 
 ```{toctree}

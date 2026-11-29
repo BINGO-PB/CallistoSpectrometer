@@ -197,6 +197,37 @@ Conclusões:
 Evidências: `rescue/evidence/20261128T234916Z-sweep-timing/` (`ovs/`,
 `frq400/`, `frq400_m1/`).
 
+### 2.12 Agenda de 24 h, gravação FITS+HDF5 e overview real
+
+Para atender à operação de 24 h com 5 overviews por hora:
+
+- **`output_format=both`**: `DataWriterEngine` grava FITS e HDF5 no mesmo
+  ciclo, com caminhos (`_fits_current_path` / `_hdf5_current_path`) e
+  sequências de grupos independentes. Um teste cobre a geração dos dois
+  arquivos.
+- **`overview_once` implementado**: `_acquire_overview_sweep()` envia
+  `T0/M<delay>/F0<start>/L<n>/%4` + `P2`/`S1`, lê um sweep completo pelo parser
+  `%4` e converte em `OVSItem`; `overview_once` pausa a aquisição contínua,
+  grava `OVS_*.h5` e retoma.
+- **Agendador corrigido**: na inicialização aplica apenas o grupo com o maior
+  `t` já vencido (não reexecuta o histórico do dia) e limpa o conjunto de
+  entradas na virada do dia UTC.
+- **`config/scheduler_24h.cfg`**: 1 start (03:00 UTC = 00:00 local, UTC-3) +
+  24 blocos × 5 overviews (`action 8`) = **120 overviews/dia**, com o mesmo
+  horário repetido cinco vezes para execução sequencial.
+- **`config/callisto.cfg`**: `outputformat=both`, `schedulefile=scheduler_24h.cfg`,
+  `timerinterval=2` e parâmetros de overview (`45.0 MHz`, `13120` canais,
+  `M2`).
+- **Formato verificado** em `docs/overview_hdf5.md`: arquivos `OVS_*.h5` com
+  grupos `OVERVIEW%05d` (`matrix` float64 `(1, nchan)`, `frequencies_mhz`,
+  `timestamps_*`, `COLUMNS`) versus `CALLISTO_*.h5` com grupos `DATA%05d`.
+
+Testes: 5 de seleção do agendador, 2 do overview (backend falso) e 2 do writer
+(`both` e paths/rotação). Suíte em **130 testes**.
+
+Pendências mantidas: `overview_continuous` (sequência contínua) e a
+possibilidade de unificar dados e overview no mesmo HDF5.
+
 ---
 
 ## 3. O que ficou pendente

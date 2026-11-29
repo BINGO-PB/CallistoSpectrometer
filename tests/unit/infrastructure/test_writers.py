@@ -57,7 +57,23 @@ def test_normalized_output_format() -> None:
     assert DataWriterEngine.normalized_output_format("h5") == "hdf5"
     assert DataWriterEngine.normalized_output_format("HDF5") == "hdf5"
     assert DataWriterEngine.normalized_output_format("fits") == "fits"
+    assert DataWriterEngine.normalized_output_format("both") == "both"
     assert DataWriterEngine.normalized_output_format("") == "fits"
+
+
+def test_output_format_both_writes_fits_and_hdf5(tmp_path) -> None:
+    pytest.importorskip("astropy.io.fits")
+    pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "both"
+
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+
+    data_dir = Path(cfg.datadir)
+    assert list(data_dir.glob("*.fits"))
+    assert list(data_dir.glob("*.h5"))
 
 
 def test_build_matrix_and_axes(tmp_path) -> None:
@@ -80,13 +96,10 @@ def test_build_matrix_and_axes(tmp_path) -> None:
 
 def test_rotate_and_path_generation(tmp_path) -> None:
     engine, cfg, _ = _make_engine(tmp_path)
-    cfg.output_format = "hdf5"
-    p1 = engine._fits_new_path(1_700_000_000_000_000)
-    assert p1.endswith(".h5")
 
-    cfg.output_format = "fits"
-    p2 = engine._fits_new_path(1_700_000_000_000_000)
-    assert p2.endswith(".fits")
+    # Cada backend tem o seu caminho independente do ``output_format``.
+    assert engine._fits_new_path(1_700_000_000_000_000).endswith(".fits")
+    assert engine._hdf5_new_path(1_700_000_000_000_000).endswith(".h5")
 
     engine._fits_rotate_if_needed(1_000_000)
     first = engine._fits_current_path
@@ -96,6 +109,11 @@ def test_rotate_and_path_generation(tmp_path) -> None:
     # força rotação
     engine._fits_rotate_if_needed(1_000_000 + (cfg.filetime + 1) * 1_000_000)
     assert engine._fits_current_path != first
+
+    engine._hdf5_rotate_if_needed(1_000_000)
+    first_h5 = engine._hdf5_current_path
+    engine._hdf5_rotate_if_needed(1_000_000 + (cfg.filetime + 1) * 1_000_000)
+    assert engine._hdf5_current_path != first_h5
 
 
 def test_overview_empty_is_noop(tmp_path) -> None:
