@@ -325,6 +325,25 @@ Duas mudanças de contrato nos dados gravados:
    campanha de bancada opera em ~207–214 dígitos, então há pouca margem para
    bursts — vale reavaliar o `[agclevel]` (150) ou inserir atenuador.
 
+   **Medição de 2026-11-29 (AGC 100 vs 150 vs 250).** `[agclevel]` foi reduzido
+   para 100 e os scripts de bancada passaram a enviar `O<agc>` (antes o
+   `hw_campaign.py` **não** enviava o comando, então o ganho da campanha era o
+   que estivesse no receptor). Resultado da verificação em `bingo02`:
+
+   | Ganho | aquisição (`F0=860`, 400 ch) | overview, 3 faixas |
+   |---|---|---|
+   | 100 | min 213–214 / max 216 / média 215,0 | 209,7 / 215,5 / 215,1 |
+   | 150 | min 214 / max 217 / média 215,3 | — |
+   | 250 | min 214 / max 217 / média 215,4 | 214,9 / 215,5 / 215,4 |
+
+   O nível **não responde** ao ganho e fica achatado em ~215 dígitos em toda a
+   banda (45–865 MHz no tuner), com o `U2` (tensão de AGC) variando apenas
+   2,16–2,22 V entre PWM 100 e 250. Conclusão: o front-end está **saturado** e
+   o AGC tem pouca autoridade nessa faixa de PWM. Antes de refazer a campanha
+   de 30 min é preciso resolver a cadeia de entrada (atenuador de 10–20 dB,
+   conferir estado da CalU/fonte de ruído e a conexão da antena); os dados
+   atuais estão em compressão e não são radiometricamente utilizáveis.
+
 2. **Eixo do spectral overview.** O sweep do overview é feito no tuner
    (45 → 864,94 MHz). Como o front-end usa um LO de **1760 MHz**, o eixo
    gravado passa a ser a frequência de céu, `RF = |LO - tuner|` — o mesmo

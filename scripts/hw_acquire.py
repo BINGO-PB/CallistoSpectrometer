@@ -126,7 +126,12 @@ def main(argv: list[str] | None = None) -> int:
         "--duration", type=float, default=0.0, help="limite em segundos"
     )
     parser.add_argument("--delay", type=int, default=30, help="comando M (ms)")
-    parser.add_argument("--gain", type=int, default=0, help="comando O (0 desativa)")
+    parser.add_argument(
+        "--gain",
+        type=int,
+        default=100,
+        help="comando O (ganho do tuner); 0 desativa (default 100)",
+    )
     parser.add_argument("--f0", type=float, default=None, help="sobrescreve F0")
     parser.add_argument("--output", required=True, help="diretório de saída")
     args = parser.parse_args(argv)

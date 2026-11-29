@@ -116,6 +116,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--frqfile", default=str(_REPO_ROOT / "examples/frq00400.cfg"))
     parser.add_argument("--instrument", default="BINGO")
     parser.add_argument("--samplerate", type=int, default=1)
+    parser.add_argument(
+        "--agc",
+        type=int,
+        default=100,
+        help="valor de AGC/PWM efetivamente usado na aquisição (metadados)",
+    )
     parser.add_argument("--filetime", type=int, default=86400)
     parser.add_argument(
         "--unified",
@@ -178,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             output_format=fmt,
             instrument=args.instrument,
             samplerate=args.samplerate,
+            agclevel=args.agc,
             unified_hdf5=args.unified,
             titlecomment=f"bench campaign {created.isoformat(timespec='seconds')}",
         )

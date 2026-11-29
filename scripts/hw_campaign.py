@@ -147,9 +147,12 @@ def _run_overviews(
     count: int,
     outdir: Path,
     label: str,
+    agc: int = 0,
 ) -> None:
     outdir.mkdir(parents=True, exist_ok=True)
     program = ["T0", f"M{delay}", f"F0{f0:07.3f}", f"L{n_channels}", "%4"]
+    if agc > 0:
+        program.insert(0, f"O{agc}")
     for index in range(1, count + 1):
         started = time.monotonic()
         port.query("S0\r", 0.8)
@@ -181,9 +184,12 @@ def _run_acquisition(
     delay: int,
     seconds: float,
     outdir: Path,
+    agc: int = 0,
 ) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     program = ["T0", f"M{delay}", f"F0{f0:07.3f}", f"L{n_channels}", "%4"]
+    if agc > 0:
+        program.insert(0, f"O{agc}")
     port.query("S0\r", 0.8)
     port.query("D0\r", 0.4)
     _send_program(port, program)
@@ -234,6 +240,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--data-f0", type=float, default=860.0)
     parser.add_argument("--data-channels", type=int, default=400)
     parser.add_argument("--delay", type=int, default=2)
+    parser.add_argument(
+        "--agc",
+        type=int,
+        default=100,
+        help="comando O (ganho do tuner) enviado antes de cada programa; "
+        "0 desativa (default 100, igual ao [agclevel] do callisto.cfg)",
+    )
     parser.add_argument("--acquire-seconds", type=float, default=240.0)
     args = parser.parse_args(argv)
 
@@ -251,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
     summary: dict = {
         "started_utc": started.isoformat(timespec="seconds"),
         "port": args.port,
+        "agc": args.agc,
     }
     try:
         print(f"\n[1/3] {args.ovs_count} overviews iniciais")
@@ -262,6 +276,7 @@ def main(argv: list[str] | None = None) -> int:
             args.ovs_count,
             out / "ovs_start",
             "ovs",
+            args.agc,
         )
 
         print(f"\n[2/3] aquisição contínua por {args.acquire_seconds:.0f}s")
@@ -272,6 +287,7 @@ def main(argv: list[str] | None = None) -> int:
             args.delay,
             args.acquire_seconds,
             out / "acquire",
+            args.agc,
         )
 
         print(f"\n[3/3] {args.ovs_count} overviews finais")
@@ -283,6 +299,7 @@ def main(argv: list[str] | None = None) -> int:
             args.ovs_count,
             out / "ovs_end",
             "ovs",
+            args.agc,
         )
     finally:
         port.close()
