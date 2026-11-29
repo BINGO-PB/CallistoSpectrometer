@@ -65,5 +65,7 @@ def test_license_is_a_spdx_expression(project_table: dict) -> None:
     """A licença usa expressão SPDX e não classifier (PEP 639)."""
     project = project_table["project"]
     assert project["license"] == "GPL-3.0-only"
-    forbidden = [c for c in project.get("classifiers", []) if c.startswith("License ::")]
+    forbidden = [
+        c for c in project.get("classifiers", []) if c.startswith("License ::")
+    ]
     assert not forbidden, f"classifiers de licença quebram o build: {forbidden}"
