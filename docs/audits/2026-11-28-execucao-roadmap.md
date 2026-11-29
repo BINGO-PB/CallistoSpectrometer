@@ -243,6 +243,30 @@ possibilidade de unificar dados e overview no mesmo HDF5.
 
 Suíte em **132 testes**; `ruff`/`mypy` limpos.
 
+### 2.14 Campanha de 30 min com produtos unificados
+
+Campanha executada em `bingo02` (`/dev/ttyUSB4`) em 2026-11-29:
+
+| Fase | Resultado |
+|------|-----------|
+| 20 overviews iniciais | 39,4 s cada (≈ 13,1 min) |
+| Aquisição contínua (`F0=860`, `L=400`, `M2`, 240 s) | **96 sweeps**, 2,492 s/sweep |
+| 20 overviews finais | 39,4 s cada (≈ 13,1 min) |
+| Total | **1819,8 s** (30,3 min) |
+
+Produtos em `data/` (`hw_make_products.py --campaign --unified`):
+
+- `CALLISTO_BINGO_20261129_002603.fits` — `DATA00000` `(96, 400)` uint8,
+  `FREQ00000` (900–1292.562 MHz), `TIME00000` (96).
+- `CALLISTO_BINGO_20261129_002603.h5` (8,8 MB) — **41 grupos**: `DATA00000`
+  `(96, 400)` uint8 e `OVERVIEW00000…00039` `(1, 13120)` float64, com attrs
+  `TYPE=SPECTRAL_OVERVIEW`, `COLUMNS`, `FILETIME`, etc.
+- Overviews estáveis: min/max/média ≈ 189/219/214,5.
+
+Correções feitas durante a geração: `--output` passou a ser o diretório de
+dados (sem `data/data` aninhado) e o gerador usa `campaign.json` como fallback
+quando `acquire/meta.json` não traz `created_utc`.
+
 ---
 
 ## 3. O que ficou pendente

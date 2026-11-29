@@ -83,6 +83,11 @@ def _load_source(source: Path, campaign: bool) -> tuple[bytes, dict, Path]:
     base = source / "acquire" if campaign else source
     raw = (base / "sweeps.bin").read_bytes()
     meta = json.loads((base / "meta.json").read_text(encoding="utf-8"))
+    if campaign and not (meta.get("created_utc") or meta.get("started_utc")):
+        campaign_meta = json.loads(
+            (source / "campaign.json").read_text(encoding="utf-8")
+        )
+        meta["created_utc"] = campaign_meta.get("started_utc")
     return raw, meta, base
 
 
@@ -98,9 +103,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("run", nargs="?", help="diretório com sweeps.bin/meta.json")
     parser.add_argument("--campaign", default=None, help="diretório de campanha")
     parser.add_argument("--output", default=None, help="destino (default: a fonte)")
-    parser.add_argument(
-        "--frqfile", default=str(_REPO_ROOT / "examples/frq00400.cfg")
-    )
+    parser.add_argument("--frqfile", default=str(_REPO_ROOT / "examples/frq00400.cfg"))
     parser.add_argument("--instrument", default="BINGO")
     parser.add_argument("--samplerate", type=int, default=1)
     parser.add_argument("--filetime", type=int, default=86400)
@@ -128,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     out = Path(args.output).resolve() if args.output else source
-    data_dir = out / "data"
+    data_dir = out
     ovs_dir = out / "ovs"
     data_dir.mkdir(parents=True, exist_ok=True)
 
