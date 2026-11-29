@@ -50,8 +50,12 @@ estão em `src/callisto/infrastructure/resources/*.json`.
 
 ### 1. Empacotamento e versão
 
-- [ ] Fonte única de versão: `pyproject.toml` diz `1.0.0`, `callisto.__version__`
-      diz `1.2.0`. Adotar versão dinâmica (ou alinhar as duas).
+- [x] Fonte única de versão: `pyproject.toml` agora usa `dynamic = ["version"]`
+      + `[tool.setuptools.dynamic] version = {attr = "callisto.__version__"}`,
+      então `1.2.0` vem do pacote. Classifier de licença removido (PEP 639).
+      Coberto por `tests/unit/test_packaging.py`.
+- [ ] Workflow de publicação (`publish.yml`) com *Trusted Publishing* para
+      test.pypi/pypi — hoje o repositório só tem `ci.yml` e `dependabot.yml`.
 - [ ] `settings.toml` (configuração declarativa de deploy) — decidir se
       substitui ou complementa `callisto.cfg`.
 - [ ] Extra `[viz]` com `PyQt5`/`pyqtgraph` para `examples/zmq_viewer.py`.
