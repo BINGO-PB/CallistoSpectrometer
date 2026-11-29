@@ -160,7 +160,16 @@ PYTHONPATH=src python3 scripts/hw_make_products.py \
 ```
 
 Com `[unified_hdf5]=1` no `callisto.cfg`, o daemon também grava dados e OVS no
-mesmo arquivo (`/DATA…` + `/OVERVIEW…`); ver `docs/overview_hdf5.md`.
+mesmo arquivo, em `beam_0/band_0` (programa de frequências) e `beam_0/band_1`
+(spectral overview); ver `docs/overview_hdf5.md`.
+
+Para inspecionar e visualizar os produtos gerados em `data/` (waterfall, banda
+passante, estabilidade e overviews) há um notebook de exemplo:
+
+```bash
+uv sync                      # instala ipykernel + matplotlib (extra `notebooks`)
+uv run jupyter lab notebooks/00_fits_read.ipynb
+```
 
 > Carregar a EEPROM é uma operação de **escrita**. Pare o daemon, faça backup
 > (`--backup`) e confira o plano antes de usar `--write`.
