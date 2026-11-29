@@ -358,8 +358,10 @@ def test_overview_frequency_axis_is_ascending(tmp_path) -> None:
     cfg.unified_hdf5 = True
     engine.start_run(1_000_000)
     # pontos na ordem do sweep: frequência decrescente, valor crescente
-    points = [OVSItem(freq=freq, value=val) for freq, val in
-              ((30.0, 10), (20.0, 20), (10.0, 30))]
+    points = [
+        OVSItem(freq=freq, value=val)
+        for freq, val in ((30.0, 10), (20.0, 20), (10.0, 30))
+    ]
     engine.save_overview_hdf5(points, 1)
     engine.close_run()
 

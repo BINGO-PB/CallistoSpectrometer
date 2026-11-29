@@ -344,6 +344,29 @@ Duas mudanças de contrato nos dados gravados:
    conferir estado da CalU/fonte de ruído e a conexão da antena); os dados
    atuais estão em compressão e não são radiometricamente utilizáveis.
 
+   **Campanha de verificação com AGC 50 (2026-11-29).** Campanha de 27,4 min
+   (20 OVS + 60 s + 20 OVS) com `--agc 50` e saída **apenas HDF5**
+   (`hw_make_products.py --formats hdf5 --agc 50`). Resultado:
+
+   | Métrica | AGC 100 | AGC 50 |
+   |---|---|---|
+   | mediana de `band_0` | 82,66 dB (215 díg.) | 82,28 dB (214 díg.) |
+   | meia escala do ADC | 49,21 dB (128 díg.) | 49,21 dB (128 díg.) |
+   | excesso sobre a meia escala | 33,5 dB | **33,1 dB** |
+
+   Reduzir de 100 para 50 (o mínimo do firmware) mudou apenas 0,38 dB no nível
+   mediano. Em compensação, o `band_1` **ganhou faixa dinâmica acima de
+   1400 MHz** (região do tuner abaixo de ~360 MHz): apareceram quedas de 82,5
+   para 72 dB (~1500 MHz) e 67,5 dB (~1700 MHz) que na campanha anterior
+   estavam achatadas. Ou seja, o detector estava comprimido em praticamente
+   toda a banda e o AGC não resolve: para chegar à meia escala é preciso
+   **~33 dB de atenuação** na cadeia de entrada (ou encontrar a causa do
+   excesso — LNA, fonte de ruído/CalU, entrada aberta).
+
+   Os "notches" estreitos vistos no waterfall do `band_0` são **transitórios**
+   (aparecem em varreduras isoladas e não sobrevivem à mediana no tempo), então
+   são ruído impulsivo, não estrutura espectral.
+
 2. **Eixo do spectral overview.** O sweep do overview é feito no tuner
    (45 → 864,94 MHz). Como o front-end usa um LO de **1760 MHz**, o eixo
    gravado passa a ser a frequência de céu, `RF = |LO - tuner|` — o mesmo

@@ -721,7 +721,8 @@ class DataWriterEngine:
                 data[:] = data[:, ::-1].copy()
             grp["frequency"][:] = freqs
             self._logger(
-                1, "Overview: eixo invertido para ordem crescente (N=%d linhas)",
+                1,
+                "Overview: eixo invertido para ordem crescente (N=%d linhas)",
                 int(data.shape[0]),
             )
             return
@@ -760,7 +761,9 @@ class DataWriterEngine:
             )
         freqs = np.asarray([float(points[index].freq) for index in order], dtype="f8")
         row = self._raw_to_db(
-            np.asarray([[float(points[index].value) for index in order]], dtype=np.float32)
+            np.asarray(
+                [[float(points[index].value) for index in order]], dtype=np.float32
+            )
         )
         times = np.asarray([float(ts_epoch)], dtype="f8")
 
