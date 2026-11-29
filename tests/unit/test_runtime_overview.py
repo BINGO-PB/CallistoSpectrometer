@@ -159,7 +159,8 @@ def test_overview_axis_uses_external_lo_1760(tmp_path: Path) -> None:
     with h5py.File(files[0], "r") as handle:
         freqs = handle["beam_0/band_1/astronomy_data/frequency"][:].tolist()
     # tuner 45 / 45,0625 / 45,125 / 45,1875 MHz -> RF 1715 / 1714,9375 / ...
-    assert freqs == pytest.approx([1715.0, 1714.9375, 1714.875, 1714.8125])
+    # e o writer grava em ordem crescente de frequência
+    assert freqs == pytest.approx([1714.8125, 1714.875, 1714.9375, 1715.0])
 
 
 def test_overview_returns_empty_without_handshake(tmp_path: Path) -> None:

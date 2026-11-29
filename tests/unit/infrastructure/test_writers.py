@@ -339,3 +339,35 @@ def test_hdf5_rejects_legacy_uint8_dataset(tmp_path) -> None:
         assert data.dtype == np.dtype("u1")
         assert data.shape[0] == 0, "append deve ser ignorado"
     assert any("incompatível" in msg for _, msg in logs)
+
+
+def test_overview_frequency_axis_is_ascending(tmp_path) -> None:
+    """O OVS é gravado em frequência crescente, mesmo recebido decrescente.
+
+    O sweep do tuner sobe; com LO externo a frequência de céu cai, então o
+    writer reordena para que ``frequency`` seja monotônica como em ``band_0``.
+    """
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    from callisto.domain import OVSItem
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.unified_hdf5 = True
+    engine.start_run(1_000_000)
+    # pontos na ordem do sweep: frequência decrescente, valor crescente
+    points = [OVSItem(freq=freq, value=val) for freq, val in
+              ((30.0, 10), (20.0, 20), (10.0, 30))]
+    engine.save_overview_hdf5(points, 1)
+    engine.close_run()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_1/astronomy_data"]
+        assert group["frequency"][:].tolist() == [10.0, 20.0, 30.0]
+        # as linhas acompanham o reordenamento do eixo
+        assert group["data"][0].tolist() == pytest.approx(
+            [30 * DB_PER_COUNT, 20 * DB_PER_COUNT, 10 * DB_PER_COUNT], rel=1e-6
+        )

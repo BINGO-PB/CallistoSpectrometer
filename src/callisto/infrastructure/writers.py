@@ -695,6 +695,38 @@ class DataWriterEngine:
 
         return bool(getattr(self._config, "unified_hdf5", False))
 
+    def _ensure_ascending_axis(self, grp, freqs) -> None:
+        """Garante que ``frequency`` (e as linhas de ``data``) sejam crescentes.
+
+        Arquivos gerados antes da ordenação gravavam o eixo do overview em
+        ordem decrescente (``RF = |LO - tuner|`` com o tuner subindo). Nesse
+        caso o eixo e todas as linhas já gravadas são invertidos uma única vez.
+        """
+
+        np = importlib.import_module("numpy")
+        stored = grp["frequency"][:]
+        if stored.shape != freqs.shape:
+            self._logger(
+                1,
+                "Overview: eixo gravado com %d canais, novo sweep com %d",
+                int(stored.size),
+                int(freqs.size),
+            )
+            return
+        if np.allclose(stored, freqs):
+            return
+        if np.allclose(stored[::-1], freqs):
+            data = grp["data"]
+            if int(data.shape[0]) > 0:
+                data[:] = data[:, ::-1].copy()
+            grp["frequency"][:] = freqs
+            self._logger(
+                1, "Overview: eixo invertido para ordem crescente (N=%d linhas)",
+                int(data.shape[0]),
+            )
+            return
+        self._logger(1, "Overview: eixo gravado difere do atual; mantendo o antigo")
+
     def save_overview_hdf5(self, points: list[OVSItem], ts_epoch: int) -> None:
         if not points:
             return
@@ -716,9 +748,19 @@ class DataWriterEngine:
             self._logger(0, "No HDF5 overview path available; dropping point", None)
             return
 
-        freqs = np.asarray([float(p.freq) for p in points], dtype="f8")
+        # O sweep do overview sobe em frequência de tuner; com LO externo a
+        # frequência de céu cai, então ordenamos por frequência crescente para
+        # que `band_1/frequency` seja monotônica, como em `band_0`.
+        order = sorted(range(len(points)), key=lambda index: float(points[index].freq))
+        if order != list(range(len(points))):
+            self._logger(
+                3,
+                "Overview reordenado para frequência crescente (%d canais)",
+                len(points),
+            )
+        freqs = np.asarray([float(points[index].freq) for index in order], dtype="f8")
         row = self._raw_to_db(
-            np.asarray([[float(p.value) for p in points]], dtype=np.float32)
+            np.asarray([[float(points[index].value) for index in order]], dtype=np.float32)
         )
         times = np.asarray([float(ts_epoch)], dtype="f8")
 
@@ -732,6 +774,7 @@ class DataWriterEngine:
             grp.attrs["LAYOUT"] = "overview"
             grp.attrs["COLUMNS"] = "frequency_mhz,power_db"
             grp.attrs["BUNIT"] = POWER_UNIT
+            self._ensure_ascending_axis(grp, freqs)
             self.recover_astronomy(h5f)
             self._append_rows(grp, row, times)
             h5f.flush()

@@ -114,8 +114,16 @@ $$
 $$
 
 Com `[external_lo]=1760` e a varredura de 45 a 864,94 MHz, o eixo de `band_1`
-vai de **1715,0 MHz (canal 0) até 895,06 MHz (canal 13119)** — ou seja,
-decrescente em ordem de canal. Sem `[external_lo]` o eixo fica igual ao tuner.
+vai de **1715,0 MHz (tuner 45) até 895,06 MHz (tuner 864,94)** — ou seja,
+decrescente em ordem de varredura. Sem `[external_lo]` o eixo fica igual ao
+tuner.
+
+Como `band_0` é gravado em frequência crescente, o writer **reordena cada
+linha do OVS** para que `band_1/frequency` também seja monotônica crescente:
+o consumidor nunca precisa inverter o eixo para plotar. Arquivos gerados antes
+dessa ordenação (eixo decrescente) são normalizados na primeira gravação
+seguinte — o eixo e todas as linhas já gravadas são invertidos uma vez, com
+registro em nível 1 no log.
 
 ## Validação rápida
 
