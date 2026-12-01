@@ -269,6 +269,11 @@ class LegacyWriterEngine:
                 utc_iso_from_us=self._utc_iso_from_us,
                 logger=self._logger,
             )
+            # O estado de RF chega antes do motor existir (o pipeline aplica
+            # o focuscode da etapa e so depois o primeiro OVS cria o HDF5).
+            self._hdf5.set_rf_state(
+                focuscode=self._focuscode, agclevel=self._agclevel
+            )
         elif self._hdf5_cfg is not None:
             # O pipeline troca prefixo/saída entre etapas.
             self._hdf5_cfg.file_prefix = self._config.file_prefix
