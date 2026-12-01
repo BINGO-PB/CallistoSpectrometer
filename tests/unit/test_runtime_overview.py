@@ -89,7 +89,9 @@ def test_overview_once_acquires_and_saves_hdf5(tmp_path: Path) -> None:
         assert group.attrs["BUNIT"] == "dB"
 
     assert backend.started == 1
-    assert backend.stopped == 1
+    # A serial fica aberta entre OVS consecutivos (reabrir o CDC a cada
+    # sweep fazia o firmware parar de responder).
+    assert backend.stopped == 0
     assert "L4\r" in backend.writes
     assert "F0100.000\r" in backend.writes
     assert ID_QUERY in backend.writes

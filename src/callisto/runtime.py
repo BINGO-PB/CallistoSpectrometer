@@ -88,6 +88,7 @@ class _PythonDaemon:
         self._external_lo_mhz = 0.0
         self._eeprom_verified = False
         self._if_init_correction: float | None = None
+        self._serial_open = False
         self._legacy_mode = str(
             getattr(cfg, "acquisition_mode", "single_sweep") or "single_sweep"
         ).strip().lower() in {"legacy", "continuous", "state_machine"}
@@ -213,7 +214,10 @@ class _PythonDaemon:
         if not port:
             logprintf(0, "No serial port configured (rxcomport/serialport)")
             return False
+        if self._serial_open:
+            return True
         ok = self._serial.start(port, baudrate=baud)
+        self._serial_open = bool(ok)
         if not ok:
             logprintf(0, "Failed to open serial port %s at %d baud", port, baud)
         else:
@@ -224,16 +228,42 @@ class _PythonDaemon:
         """Close the serial backend, tolerating spurious errors."""
 
         self._serial.stop()
+        self._serial_open = False
 
     def _serial_handshake(self, timeout: float = 3.0) -> bool:
-        """Send a minimal reset/identify sequence to the hardware.
+        """Reset/identify do receptor, com ate tres tentativas.
 
-        Returns ``True`` when an :data:`ID_RESPONSE` trailer is
-        observed within *timeout* seconds. On failure, a warning is
-        logged and ``False`` is returned so callers can decide whether
-        to abort acquisition instead of looping forever on a dead
-        device.
+        Depois de varios sweeps seguidos o firmware as vezes fica alguns
+        segundos sem responder ao ``?``; repetir evita abortar uma etapa boa
+        (e a segunda tentativa reabre a porta, caso o CDC tenha caido).
+
+        Returns
+        -------
+        bool
+            ``True`` quando o trailer de identificação apareceu.
         """
+
+        for tentativa in range(1, 4):
+            if self._handshake_once(timeout):
+                return True
+            if tentativa == 3:
+                break
+            logprintf(
+                1,
+                "Sem resposta ao handshake (tentativa %d/3); repetindo",
+                tentativa,
+            )
+            self._drain_serial()
+            time.sleep(0.5)
+            if tentativa == 2:
+                self._close_serial()
+                if not self._open_serial():
+                    return False
+        logprintf(1, "No serial ID response detected during handshake", None)
+        return False
+
+    def _handshake_once(self, timeout: float) -> bool:
+        """Uma tentativa de reset/identify (usada por :meth:`_serial_handshake`)."""
 
         try:
             self._serial.write(RESET_STRING)
@@ -252,13 +282,9 @@ class _PythonDaemon:
                     got_response = True
                     break
 
-            if not got_response:
-                logprintf(1, "No serial ID response detected during handshake", None)
-
-            # Final ID query as done by the legacy daemon.
+            # Final ID query as done in the legacy daemon.
             if ID_QUERY:
                 self._serial.write(ID_QUERY)
-
             return got_response
         except Exception as exc:  # pragma: no cover - defensive
             logprintf(1, "Serial handshake failed: %s", exc)
@@ -1154,8 +1180,14 @@ class _PythonDaemon:
             comandos.append(f"O{int(self._cfg.agclevel)}")
         return comandos
 
-    def _acquire_overview_sweep(self, timeout: float = 180.0) -> list[OVSItem]:
-        """Adquire um sweep de banda completa para o spectral overview."""
+    def _acquire_overview_sweep(
+        self, timeout: float = 180.0, *, keep_open: bool = False
+    ) -> list[OVSItem]:
+        """Adquire um sweep de banda completa para o spectral overview.
+
+        ``keep_open=True`` deixa a serial aberta para o proximo OVS: reabrir o
+        CDC a cada sweep faz o firmware parar de responder depois de alguns.
+        """
 
         start = float(getattr(self._cfg, "overview_start_mhz", 45.0) or 45.0)
         nchan = max(1, int(getattr(self._cfg, "overview_channels", 13120) or 1))
@@ -1220,7 +1252,8 @@ class _PythonDaemon:
             logprintf(0, "Spectral overview failed: %s", exc)
             return []
         finally:
-            self._close_serial()
+            if not keep_open:
+                self._close_serial()
 
     def overview_once(self) -> bool:
         """Executa um spectral overview e persiste o resultado em HDF5.
@@ -1240,7 +1273,7 @@ class _PythonDaemon:
             self.stop_recording()
         salvo = False
         try:
-            points = self._acquire_overview_sweep()
+            points = self._acquire_overview_sweep(keep_open=True)
             if points:
                 started = self._overview_started_epoch or int(time.time())
                 self._writer.save_overview_hdf5(
