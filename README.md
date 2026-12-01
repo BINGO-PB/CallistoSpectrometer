@@ -173,7 +173,9 @@ PYTHONPATH=src python3 scripts/hw_make_products.py /tmp/run \
 ```
 
 Campanha completa (vários OVS + aquisição contínua) e produtos com dados e
-overview no **mesmo** HDF5:
+overview no **mesmo** HDF5. A aquisição contínua usa o mesmo modo canônico do
+daemon (`S1`+`GE`, 10 bits em 4 hex, sem `P2`); `--mode p2` reproduz o caminho
+antigo para comparação, e `--focus`/`--agc` devem refletir a cadeia de RF:
 
 ```bash
 python3 scripts/hw_campaign.py /dev/ttyUSB4 --output /tmp/camp \

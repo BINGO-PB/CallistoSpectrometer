@@ -234,6 +234,7 @@ def main(argv: list[str] | None = None) -> int:
     summary: dict = {
         "source": str(source),
         "campaign": campaign,
+        "acquisition_mode": meta.get("mode", "unknown"),
         "unified": args.unified,
         "sweeps": len(raw) // len(freqs),
         "n_channels": len(freqs),
