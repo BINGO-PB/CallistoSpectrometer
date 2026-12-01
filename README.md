@@ -78,10 +78,11 @@ configurado.
 
 ## Fluxo serial
 
-Depois do handshake, o daemon programa o receptor (ganho do tuner, trigger de
-software, atraso de medição, frequência inicial, comprimento de varredura e o
-formato `%4` em hex) e solicita varreduras com `P2`, uma por buffer. `stop`
-envia `S0` e aguarda o reconhecimento `$CRX:Stopped`.
+Depois do handshake, o modo `single_sweep` (usado pelo spectral overview e
+pelos testes) programa o receptor com `T0`/`M`/`F0`/`L`/`%4` e solicita
+varreduras com `P2`, uma por buffer. O modo contínuo canônico (`legacy`, ver
+seção abaixo) usa `GS/GA`, `T/O/C`, `FS`, `L`, `S1` e `GE`, sem `P2`. Em ambos,
+`stop` envia `S0`/`GD` e aguarda o reconhecimento `$CRX:Stopped`.
 
 O receptor mantém o programa de canais na EEPROM; o upload (`FEx,y,z`) **não**
 é feito pelo daemon, então `L<n>` deve corresponder ao número de canais
@@ -92,6 +93,28 @@ frequências recebidas (céu) e o receptor sintoniza a banda intermediária: o
 daemon envia `F0` com `|LO - RF|` (ex.: LO 1760 MHz e 900 MHz de céu →
 860 MHz no tuner) e mantém os valores de céu como eixo de frequência do
 FITS/HDF5.
+
+## Aquisição contínua canônica (modo legacy)
+
+Com `[acquisition_mode]=legacy` no `callisto.cfg`, a aquisição contínua segue
+o daemon C original (`legacy/callisto.c`):
+
+- `init`: `GS<86400/samplerate-1>` (interno) ou `GA<500000/samplerate-1>`
+  (externo) e `T<clocksource>O<agclevel>C<chargepump>`;
+- `start`: `FS<focus><focus-1>`, `L<nchannels>`, `S1`, `GE`;
+- o receptor roda a máquina de estados e envia **10 bits em 4 dígitos hex**;
+  o daemon converte `value >> 2` para 8 bits e **não envia `P2` por
+  varredura** (é o padrão do FITS original, ~2 sweeps/s no `frq00400`);
+- a escrita roda em thread própria: FITS canônico
+  (`<INSTRUME>_<YYYYMMDD>_<HHMMSS>_<focus>.fit`, imagem primária `uint8`
+  `tempo × frequência` + tabela `TIME/FREQUENCY`, `BUNIT="digits"`) e HDF5
+  em dB (`beam_0/band_0`), com rotação por `filetime × pixel_rate`;
+- no início, a EEPROM é lida com `FRx` e comparada ao `frq*.cfg`
+  (`[eeprom_verify]=0` lê todos; `N>0` amostra; `-1` desliga).
+
+O modo `single_sweep` mantém o `P2` por varredura para o spectral overview e
+para os testes; ele é mais lento (~2,5 s/sweep) e apresentou uma deriva de
+nível de ~2,7 dB que o modo canônico não tem (ver `data/canonical_10min/`).
 
 ## Streaming ZeroMQ
 

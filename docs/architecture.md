@@ -60,6 +60,7 @@ camadas:
 | `callisto/models.py` | `callisto.domain.models` |
 | `callisto/serial_backend.py` | `callisto.infrastructure.serial_backend` |
 | `callisto/writers.py` | `callisto.infrastructure.writers` |
+| `callisto/legacy.py` | `callisto.infrastructure.legacy` (aquisição canônica + FITS original) |
 | `callisto/zmq_pub.py` | `callisto.infrastructure.zmq_pub` |
 | `callisto/control.py` | `callisto.application.control` |
 | `callisto/calibration_controller.py` | `callisto.application.calibration_controller` |

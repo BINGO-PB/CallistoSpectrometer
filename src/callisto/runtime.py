@@ -13,15 +13,21 @@ until the Python runtime reaches feature parity.
 from __future__ import annotations
 
 import os
+import re
 import socket
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from typing import Any
 
 from .application import control as app_control
 from .application.config_loader import load_config, load_schedule_file
-from .application.frequencies import load_frequency_program, sky_frequencies
+from .application.frequencies import (
+    FrequencyProgram,
+    load_frequency_program,
+    sky_frequencies,
+)
 from .application.verify import SerialBackend
 from .constants import (
     DATA_END,
@@ -31,6 +37,9 @@ from .constants import (
     EEPROM_READY,
     ID_QUERY,
     ID_RESPONSE,
+    LEGACY_END_MARKER,
+    LEGACY_HEX_DIGITS,
+    LEGACY_MAX_VALUE,
     MAX_MESSAGE,
     MESSAGE_END,
     MESSAGE_START,
@@ -43,6 +52,7 @@ from .constants import (
     TUNER_MIN_MHZ,
 )
 from .domain import Config, OVSItem, ScheduleEntry
+from .infrastructure.legacy import LegacyWriterEngine
 from .infrastructure.serial_backend import AsyncSerialBackend
 from .infrastructure.writers import DataWriterEngine
 from .logging_utils import logprintf, setup_file_logging
@@ -73,7 +83,12 @@ class _PythonDaemon:
         self._state = STOPPED
         self._stop_event = threading.Event()
         self._channel_frequencies_cache: list[float] | None = None
+        self._frequency_program: FrequencyProgram | None = None
         self._external_lo_mhz = 0.0
+        self._eeprom_verified = False
+        self._legacy_mode = str(
+            getattr(cfg, "acquisition_mode", "single_sweep") or "single_sweep"
+        ).strip().lower() in {"legacy", "continuous", "state_machine"}
         # Directory used to resolve relative paths from the configuration
         # (frqfile lives next to callisto.cfg, not in the process cwd).
         self._base_dir = base_dir or os.getcwd()
@@ -90,7 +105,8 @@ class _PythonDaemon:
             if serial_backend is not None
             else AsyncSerialBackend(logprintf)
         )
-        self._writer = DataWriterEngine(
+        writer_cls = LegacyWriterEngine if self._legacy_mode else DataWriterEngine
+        self._writer: Any = writer_cls(
             config=self._cfg,
             get_channel_frequencies=self._get_channel_frequencies,
             utc_iso_from_us=utc_iso_from_us,
@@ -105,6 +121,8 @@ class _PythonDaemon:
         self._ovs_stop = threading.Event()
         # foco (cadeia de RF) forçado pela sessão/pipeline; None = do config
         self._focus_override: int | None = None
+        # instante (epoch s) em que o último sweep de overview começou
+        self._overview_started_epoch: int | None = None
         # Characters consumed while waiting for the start acknowledgement,
         # pushed back so the acquisition loop sees them again.
         self._pending_chars: deque[str] = deque()
@@ -140,6 +158,7 @@ class _PythonDaemon:
             path = os.path.join(base_dir, path)
 
         program = load_frequency_program(path)
+        self._frequency_program = program
         self._external_lo_mhz = program.external_lo_mhz
         # The file lists the received (sky) frequencies; this is what the
         # FITS/HDF5 axis must use.
@@ -504,52 +523,416 @@ class _PythonDaemon:
             time.sleep(0.05)
             self._serial.write("S1\r")
 
-            deadline = time.time() + max(1.0, float(timeout))
-            in_message = False
-            seen: list[str] = []
-            while time.time() < deadline:
-                ch = self._serial.read_char(timeout=0.2)
-                if ch is None:
-                    continue
-
-                if ch == MESSAGE_START:
-                    in_message = True
-                    seen.clear()
-                    continue
-                if in_message:
-                    if ch == MESSAGE_END:
-                        in_message = False
-                        if "".join(seen).startswith("CRX:Started"):
-                            logprintf(
-                                2, "Receiver acknowledged start ($CRX:Started)", None
-                            )
-                            return True
-                        seen.clear()
-                    elif len(seen) < MAX_MESSAGE:
-                        seen.append(ch)
-                    continue
-
-                if ch in _HEX_DIGITS:
-                    # Samples are already arriving: push the nibble back so
-                    # the acquisition loop keeps the stream aligned.
-                    self._pending_chars.append(ch)
-                    logprintf(
-                        2, "Receiver is streaming data; acquisition started", None
-                    )
-                    return True
-
-            logprintf(
-                1, "No start confirmation from the receiver (no message, no data)", None
-            )
-            return False
+            return self._await_stream_start(timeout)
         except Exception as exc:  # pragma: no cover - defensive
             logprintf(1, "Failed to start acquisition stream: %s", exc)
             return False
 
+    def _await_stream_start(self, timeout: float = 10.0) -> bool:
+        """Aguarda ``$CRX:Started`` ou os primeiros dados do receptor."""
+
+        deadline = time.time() + max(1.0, float(timeout))
+        in_message = False
+        seen: list[str] = []
+        while time.time() < deadline:
+            ch = self._serial.read_char(timeout=0.2)
+            if ch is None:
+                continue
+
+            if ch == MESSAGE_START:
+                in_message = True
+                seen.clear()
+                continue
+            if in_message:
+                if ch == MESSAGE_END:
+                    in_message = False
+                    if "".join(seen).startswith("CRX:Started"):
+                        logprintf(2, "Receiver acknowledged start ($CRX:Started)", None)
+                        return True
+                    seen.clear()
+                elif len(seen) < MAX_MESSAGE:
+                    seen.append(ch)
+                continue
+
+            if ch in _HEX_DIGITS:
+                # Dados já chegando: devolve o nibble para o laço.
+                self._pending_chars.append(ch)
+                logprintf(2, "Receiver is streaming data; acquisition started", None)
+                return True
+            if ch == DATA_START:
+                if self._legacy_mode:
+                    # No modo canônico o '2' marca o início do bloco e
+                    # precisa ser visto pelo laço.
+                    self._pending_chars.append(ch)
+                logprintf(2, "Receiver is streaming data; acquisition started", None)
+                return True
+
+        logprintf(
+            1, "No start confirmation from the receiver (no message, no data)", None
+        )
+        return False
+
+    # --- modo contínuo canônico (legacy/callisto.c) -----------------------
+
+    def _effective_focuscode(self) -> int:
+        """Focuscode efetivo: override da sessão/pipeline ou o do cfg."""
+
+        if self._focus_override is not None:
+            return int(self._focus_override)
+        return int(getattr(self._cfg, "focuscode", 0) or 0)
+
+    def _pixel_rate(self) -> int:
+        """Amostras/s do programa: ``measurements_per_sweep × sweeps/s``."""
+
+        program = self._frequency_program
+        if program is not None:
+            rate = int(program.measurements_per_sweep or 0) * int(
+                program.sweeps_per_second or 0
+            )
+            if rate > 0:
+                return rate
+        return max(
+            1,
+            len(self._get_channel_frequencies()) or int(self._cfg.nchannels or 1),
+        )
+
+    def _legacy_clock_command(self, rate: int) -> str | None:
+        """``GS<counter>`` (interno) ou ``GA<counter>`` (externo)."""
+
+        clocksource = int(getattr(self._cfg, "clocksource", 1) or 1)
+        if clocksource == 2:
+            base, prefix = 500000, "GA"
+        else:
+            base, prefix = 86400, "GS"
+        counter = max(0, base // max(1, int(rate)) - 1)
+        if counter > 65535:
+            return None
+        return f"{prefix}{counter}"
+
+    def _build_legacy_program(self) -> list[str] | None:
+        """Programa do modo contínuo: ``GS/GA``, ``T/O/C``, ``FS``, ``L``, ``S1``, ``GE``."""
+
+        rate = self._pixel_rate()
+        clock = self._legacy_clock_command(rate)
+        if clock is None:
+            logprintf(
+                0,
+                "Pixel rate %d fora da faixa do relógio do receptor",
+                rate,
+            )
+            return None
+        focus = self._effective_focuscode()
+        nchan = max(
+            1,
+            len(self._get_channel_frequencies()) or int(self._cfg.nchannels or 1),
+        )
+        return [
+            clock,
+            f"T{int(getattr(self._cfg, 'clocksource', 1) or 1)}"
+            f"O{int(getattr(self._cfg, 'agclevel', 0) or 0):03d}"
+            f"C{int(getattr(self._cfg, 'chargepump', 1) or 0)}",
+            f"FS{focus:02d}{max(0, focus - 1):02d}",
+            f"L{nchan}",
+            "S1",
+            "GE",
+        ]
+
+    def _start_legacy_stream(self, timeout: float = 10.0) -> bool:
+        """Envia o programa canônico e confirma o início do fluxo."""
+
+        try:
+            self._drain_serial()
+            self._serial.write(RESET_STRING)
+            time.sleep(1.0)
+            self._drain_serial()
+            program = self._build_legacy_program()
+            if program is None:
+                return False
+            logprintf(2, "Sending legacy acquisition program: %s", " ".join(program))
+            for command in program:
+                self._serial.write(f"{command}\r")
+                time.sleep(0.05)
+            return self._await_stream_start(timeout)
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "Failed to start legacy acquisition: %s", exc)
+            return False
+
+    def _read_fr(self, channel: int, timeout: float = 1.0) -> float | None:
+        """Lê ``FR<canal>`` e devolve a frequência do tuner em MHz."""
+
+        try:
+            self._serial.write(f"FR{int(channel)}\r")
+            deadline = time.time() + max(0.2, float(timeout))
+            text: list[str] = []
+            while time.time() < deadline:
+                ch = self._serial.read_char(timeout=0.05)
+                if ch is None:
+                    continue
+                text.append(ch)
+                joined = "".join(text)
+                if "Frequency=" in joined and ch == MESSAGE_END:
+                    break
+            match = re.search(r"Frequency=(-?\d+(?:\.\d+)?)MHz", "".join(text))
+            return float(match.group(1)) if match else None
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "FR%d failed: %s", channel, exc)
+            return None
+
+    def _verify_eeprom_legacy(self) -> bool:
+        """Confere a EEPROM contra o ``frq*.cfg`` (como ``download_channels``)."""
+
+        limit = int(getattr(self._cfg, "eeprom_verify", -1) or 0)
+        if limit < 0 or self._eeprom_verified:
+            return True
+        freqs = self._get_channel_frequencies()
+        if not freqs:
+            return True
+        external = float(
+            getattr(self._frequency_program, "external_lo_mhz", 0.0) or 0.0
+        )
+        indices = list(range(len(freqs)))
+        if 0 < limit < len(indices):
+            step = max(1, len(indices) // limit)
+            indices = indices[::step][:limit]
+
+        mismatches = 0
+        verified: dict[int, float] = {}
+        self._drain_serial()
+        self._serial.write("D1\r")
+        time.sleep(0.05)
+        self._drain_serial()
+        try:
+            for index in indices:
+                sky = float(freqs[index])
+                expected = abs(external - sky) if external > 0.0 else sky
+                tuner = self._read_fr(index + 1)
+                if tuner is None:
+                    logprintf(1, "EEPROM: sem resposta no canal %d", index + 1)
+                    mismatches += 1
+                    continue
+                if abs(tuner - expected) > 0.063:
+                    logprintf(
+                        0,
+                        "EEPROM: canal %d esperado tuner %.3f MHz, lido %.3f MHz",
+                        index + 1,
+                        expected,
+                        tuner,
+                    )
+                    mismatches += 1
+                    continue
+                verified[index] = abs(external - tuner) if external > 0.0 else tuner
+        finally:
+            try:
+                self._serial.write("D0\r")
+                self._drain_serial()
+            except Exception:  # pragma: no cover - defensive
+                pass
+
+        if mismatches:
+            logprintf(
+                0,
+                "EEPROM divergente em %d canal(is); rode callisto-frequencies",
+                mismatches,
+            )
+            return False
+        updated = list(freqs)
+        for index, value in verified.items():
+            updated[index] = value
+        self._channel_frequencies_cache = updated
+        self._eeprom_verified = True
+        logprintf(2, "EEPROM verificada (%d canais lidos)", len(indices))
+        return True
+
+    def _legacy_acquisition_loop(self) -> None:
+        """Laço contínuo: 10 bits em 4 hex, sem ``P2`` por varredura."""
+
+        freqs = self._get_channel_frequencies()
+        samples_per_sweep = max(
+            1, len(freqs) if freqs else int(self._cfg.nchannels or 1)
+        )
+        in_message = False
+        message: list[str] = []
+        nibbles: list[str] = []
+        samples = bytearray()
+        in_data = False
+        first_sample_us: int | None = None
+        last_activity = time.time()
+        watchdog_s = max(60.0, samples_per_sweep / 100.0 * 3.0)
+
+        while not self._acq_stop.is_set() and not self._stop_event.is_set():
+            ch = (
+                self._pending_chars.popleft()
+                if self._pending_chars
+                else self._serial.read_char(timeout=0.5)
+            )
+            if ch is None:
+                if time.time() - last_activity > watchdog_s:
+                    logprintf(
+                        1,
+                        "No legacy data for %.0fs; check receiver state",
+                        watchdog_s,
+                    )
+                    last_activity = time.time()
+                continue
+
+            if in_message:
+                if ch == MESSAGE_END:
+                    text = "".join(message)
+                    in_message = False
+                    message.clear()
+                    if text:
+                        logprintf(3, "Firmware message: %s", text)
+                    continue
+                if len(message) < MAX_MESSAGE:
+                    message.append(ch)
+                continue
+
+            if ch == MESSAGE_START:
+                in_message = True
+                message.clear()
+                continue
+            # O '2' é marcador de início de bloco só fora dos dados; dentro
+            # do fluxo ele é um nibble hex válido (palavras 2xxx).
+            if not in_data and ch == DATA_START:
+                in_data = True
+                continue
+            if in_data and ch == DATA_END:
+                in_data = False
+                nibbles.clear()
+                continue
+            if ch == EEPROM_READY:
+                continue
+            if ch not in _HEX_DIGITS:
+                logprintf(3, "Unexpected character %r outside legacy data", ch)
+                continue
+            if not in_data:
+                # Marcador perdido: tolera o primeiro nibble hex.
+                in_data = True
+
+            last_activity = time.time()
+            if first_sample_us is None:
+                first_sample_us = get_usecs()
+            nibbles.append(ch)
+            if len(nibbles) < LEGACY_HEX_DIGITS:
+                continue
+            value = int("".join(nibbles), 16)
+            nibbles.clear()
+            if value == LEGACY_END_MARKER:
+                continue
+            if value & ~LEGACY_MAX_VALUE:
+                logprintf(3, "Invalid 10-bit value 0x%04X ignored", value)
+                continue
+            samples.append((value >> 2) & 0xFF)
+            if len(samples) >= samples_per_sweep:
+                ts_us = first_sample_us or get_usecs()
+                try:
+                    self._writer.submit(bytes(samples), ts_us)
+                except Exception as exc:  # pragma: no cover - defensive
+                    logprintf(1, "Failed to submit legacy sweep: %s", exc)
+                samples = bytearray()
+                first_sample_us = None
+
+        if samples:
+            logprintf(
+                2,
+                "Discarding partial legacy sweep of %d/%d samples",
+                len(samples),
+                samples_per_sweep,
+            )
+
     # --- high-level actions used by the control protocol -----------------
+
+    def _start_legacy_recording(self) -> None:
+        """Inicia o modo contínuo canônico (``S1``+``GE``, 10 bits)."""
+
+        logprintf(2, "Starting legacy continuous recording (S1+GE)")
+        if not self._open_serial():
+            return
+        if not self._serial_handshake():
+            logprintf(0, "Aborting start: receiver did not respond to handshake", None)
+            self._close_serial()
+            return
+        if not self._verify_eeprom_legacy():
+            logprintf(0, "Aborting start: EEPROM does not match frq file", None)
+            self._close_serial()
+            return
+        if not self._start_legacy_stream():
+            logprintf(
+                0,
+                "Aborting start: receiver did not acknowledge legacy program",
+                None,
+            )
+            self._close_serial()
+            return
+        try:
+            self._writer.start_run(
+                get_usecs(),
+                focuscode=self._effective_focuscode(),
+                agclevel=int(getattr(self._cfg, "agclevel", 0) or 0),
+                pixel_rate=self._pixel_rate(),
+            )
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "Could not start legacy writer: %s", exc)
+            self._close_serial()
+            return
+        self._acq_stop.clear()
+        self._acq_thread = threading.Thread(
+            target=self._legacy_acquisition_loop,
+            name="callisto-legacy-acquisition",
+            daemon=True,
+        )
+        self._acq_thread.start()
+        self._state = RUNNING
+
+    def _stop_legacy_recording(self) -> None:
+        """Para a máquina de estados, drena o laço e grava o buffer parcial."""
+
+        if self._state == STOPPED:
+            return
+        logprintf(2, "Stopping legacy recording")
+        if self._timer_preread_s > 0.0:
+            try:
+                time.sleep(self._timer_preread_s)
+            except Exception:  # pragma: no cover - defensive
+                pass
+        if self._serial is not None:
+            try:
+                self._serial.write("GD\r")
+            except Exception:  # pragma: no cover - defensive
+                pass
+        self._acq_stop.set()
+        if self._acq_thread is not None:
+            self._acq_thread.join(timeout=5.0)
+            self._acq_thread = None
+        try:
+            self._writer.close_run()
+        except Exception as exc:  # pragma: no cover - defensive
+            logprintf(1, "Failed to finalise legacy writer: %s", exc)
+        if self._serial is not None:
+            try:
+                self._serial.write("S0\r")
+                deadline = time.time() + max(5.0, self._timeout_hexdata_s + 30.0)
+                seen: list[str] = []
+                while time.time() < deadline:
+                    ch = self._serial.read_char(timeout=0.2)
+                    if ch is None:
+                        continue
+                    seen.append(ch)
+                    if len(seen) > 512:
+                        del seen[:-256]
+                    if "$CRX:Stopped" in "".join(seen):
+                        logprintf(2, "Receiver acknowledged stop ($CRX:Stopped)", None)
+                        break
+            except Exception as exc:  # pragma: no cover - defensive
+                logprintf(1, "Failed to send stop command: %s", exc)
+            self._close_serial()
+        self._state = STOPPED
 
     def start_recording(self) -> None:
         if self._state == RUNNING:
+            return
+        if self._legacy_mode:
+            self._start_legacy_recording()
             return
         logprintf(2, "Starting recording (Python daemon)")
         if not self._open_serial():
@@ -586,6 +969,9 @@ class _PythonDaemon:
 
     def stop_recording(self) -> None:
         if self._state == STOPPED:
+            return
+        if self._legacy_mode:
+            self._stop_legacy_recording()
             return
         logprintf(2, "Stopping recording (Python daemon)")
         try:
@@ -703,6 +1089,7 @@ class _PythonDaemon:
             if self._focus_override is not None
             else int(getattr(self._cfg, "focuscode", 0) or 0)
         )
+        self._writer.set_rf_state(focuscode=int(efetivo))
         logprintf(2, "Focuscode da sessao: fs%02d", efetivo)
 
     def _link_commands(self) -> list[str]:
@@ -710,6 +1097,17 @@ class _PythonDaemon:
 
         comandos: list[str] = []
         foco = self._focus_override
+        efetivo = (
+            int(foco)
+            if foco is not None
+            else int(getattr(self._cfg, "focuscode", 0) or 0)
+        )
+        # O writer grava o estado efetivo (o pipeline troca o fs sem tocar no
+        # callisto.cfg); ``fs`` só vai no fio quando há override.
+        self._writer.set_rf_state(
+            focuscode=efetivo,
+            agclevel=int(getattr(self._cfg, "agclevel", 0) or 0),
+        )
         if foco is not None:
             comandos.append(f"fs{int(foco):02d}")
         if int(getattr(self._cfg, "agclevel", 0) or 0) > 0:
@@ -749,6 +1147,7 @@ class _PythonDaemon:
             self._serial.write("P2\r")
             time.sleep(0.05)
             self._serial.write("S1\r")
+            self._overview_started_epoch = int(time.time())
 
             samples = self._collect_samples(nchan, timeout)
             if len(samples) < nchan:
@@ -803,7 +1202,10 @@ class _PythonDaemon:
         try:
             points = self._acquire_overview_sweep()
             if points:
-                self._writer.save_overview_hdf5(points, int(time.time()))
+                started = self._overview_started_epoch or int(time.time())
+                self._writer.save_overview_hdf5(
+                    points, int(time.time()), t_start_epoch=started
+                )
                 logprintf(2, "Spectral overview saved (%d channels)", len(points))
                 salvo = True
             else:

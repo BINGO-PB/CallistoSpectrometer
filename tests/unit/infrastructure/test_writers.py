@@ -459,3 +459,170 @@ def test_filetime_positivo_ainda_rotaciona(tmp_path) -> None:
     assert engine._hdf5_current_path == primeiro
     engine.start_run(1_000_000 + 11 * 1_000_000)  # 11 s: rotaciona
     assert engine._hdf5_current_path != primeiro
+
+
+def test_hdf5_records_effective_rf_state_per_row(tmp_path) -> None:
+    """O ``focuscode`` do pipeline (fsxy) fica em cada varredura, não no cfg."""
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    from callisto.domain import OVSItem  # noqa: F401  (mantém o import local)
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.filetime = 0
+    cfg.focuscode = 59
+    cfg.agclevel = 50
+
+    engine.set_rf_state(focuscode=37, agclevel=120)
+    engine.start_run(1_000_000)
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+    engine.write_data_buffer(bytes([5, 6, 7, 8]), 2_000_000)
+    engine.close_run()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_0/astronomy_data"]
+        assert handle.attrs["FOCUSCOD"] == 37
+        assert handle.attrs["AGCLEVEL"] == 120
+        assert group["focuscode"][:].tolist() == [37, 37, 37, 37]
+        assert group["agclevel"][:].tolist() == [120, 120, 120, 120]
+        assert group["t_start"][:].tolist() == group["time"][:].tolist()
+        assert group.attrs["T_START"] == pytest.approx(float(group["time"][0]))
+
+
+def test_fits_header_uses_effective_focuscode(tmp_path) -> None:
+    fits = pytest.importorskip("astropy.io.fits")
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.focuscode = 59
+    cfg.agclevel = 50
+    engine.set_rf_state(focuscode=39, agclevel=150)
+
+    engine.write_data_buffer(bytes([1, 2, 3, 4]), 1_000_000)
+
+    with fits.open(engine._fits_current_path) as hdul:
+        header = hdul[0].header
+    assert header["FOCUSCOD"] == 39
+    assert header["AGCLEVEL"] == 150
+    assert header["PWM_VAL"] == 150
+
+
+def test_overview_records_t_start_and_rf_state(tmp_path) -> None:
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    from callisto.domain import OVSItem
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.unified_hdf5 = True
+    cfg.focuscode = 59
+    engine.set_rf_state(focuscode=63, agclevel=100)
+    engine.start_run(1_700_000_000 * 1_000_000)
+    engine.save_overview_hdf5(
+        [OVSItem(freq=10.0, value=1), OVSItem(freq=20.0, value=2)],
+        1_700_000_100,
+        t_start_epoch=1_700_000_060,
+    )
+    engine.close_run()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_1/astronomy_data"]
+        assert group["time"][:].tolist() == [1_700_000_100.0]
+        assert group["t_start"][:].tolist() == [1_700_000_060.0]
+        assert group["focuscode"][:].tolist() == [63]
+        assert group["agclevel"][:].tolist() == [100]
+        assert group.attrs["T_START"] == pytest.approx(1_700_000_060.0)
+
+
+def test_standalone_overview_attrs_and_rotation_closes_file(tmp_path) -> None:
+    """O arquivo só de OVS usa NCHAN do overview, TYPE/FILETIME e fecha."""
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    from callisto.domain import OVSItem
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.filetime = 10
+    cfg.focuscode = 59
+    cfg.agclevel = 50
+    engine.set_rf_state(focuscode=37)
+
+    points = [OVSItem(freq=10.0, value=1), OVSItem(freq=20.0, value=2)]
+    engine.save_overview_hdf5(points, 1_700_000_000, t_start_epoch=1_699_999_960)
+    primeiro = Path(engine._ovs_hdf5_current_path)
+    engine.save_overview_hdf5(points, 1_700_000_020)  # > filetime: rotaciona
+    segundo = Path(engine._ovs_hdf5_current_path)
+    assert primeiro != segundo
+
+    with h5py.File(primeiro, "r") as handle:
+        assert handle.attrs["TYPE"] == "SPECTRAL_OVERVIEW"
+        assert handle.attrs["FILETIME"] == 10
+        assert handle.attrs["NCHAN"] == 2
+        assert handle.attrs["FOCUSCOD"] == 37
+        assert handle.attrs["STATE"] == "closed"
+        assert "CLOSED_UTC" in handle.attrs
+        assert handle.attrs["DATE-OBS"] == "TS-1699999960000000"
+
+    engine.close_run()
+    with h5py.File(segundo, "r") as handle:
+        assert handle.attrs["STATE"] == "closed"
+        assert "CLOSED_UTC" in handle.attrs
+
+
+def test_legacy_band_gets_state_columns_on_append(tmp_path) -> None:
+    """Arquivo antigo (sem colunas de estado) ganha -1 e t_start=time."""
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    from callisto.domain import OVSItem
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.filetime = 0
+    points = [OVSItem(freq=10.0, value=1), OVSItem(freq=20.0, value=2)]
+    engine.save_overview_hdf5(points, 100)
+    path = Path(engine._ovs_hdf5_current_path)
+
+    with h5py.File(path, "a") as handle:
+        group = handle["beam_0/band_1/astronomy_data"]
+        for name in ("focuscode", "agclevel", "t_start"):
+            del group[name]
+        del group.attrs["T_START"]
+
+    engine.set_rf_state(focuscode=39, agclevel=150)
+    engine.save_overview_hdf5(points, 200)
+
+    with h5py.File(path, "r") as handle:
+        group = handle["beam_0/band_1/astronomy_data"]
+        assert group["focuscode"][:].tolist() == [-1, 39]
+        assert group["agclevel"][:].tolist() == [-1, 150]
+        assert group["t_start"][:].tolist() == [100.0, 200.0]
+
+
+def test_data_buffer_uses_explicit_timestamps(tmp_path) -> None:
+    """Um bloco de N varreduras pode receber os instantes reais medidos."""
+
+    h5py = pytest.importorskip("h5py")
+    pytest.importorskip("numpy")
+
+    engine, cfg, _ = _make_engine(tmp_path)
+    cfg.output_format = "hdf5"
+    cfg.filetime = 0
+    base = 1_700_000_000_000_000
+    engine.start_run(base)
+    engine.write_data_buffer(
+        bytes([1, 2, 3, 4]),
+        base,
+        timestamps_us=[base - 3_000_000, base],
+    )
+    engine.close_run()
+
+    path = next(Path(cfg.datadir).glob("*.h5"))
+    with h5py.File(path, "r") as handle:
+        times = handle["beam_0/band_0/astronomy_data/time"][:].tolist()
+    assert times == [1_700_000_000.0 - 3.0, 1_700_000_000.0]

@@ -83,6 +83,10 @@ def _validate(fits_path: Path, h5_path: Path) -> dict:
                 "dtype": str(group["data"].dtype),
                 "frequency": list(group["frequency"].shape),
                 "time": list(group["time"].shape),
+                "focuscode": list(group["focuscode"].shape)
+                if "focuscode" in group
+                else None,
+                "t_start": list(group["t_start"].shape) if "t_start" in group else None,
                 "sweeps_committed": int(group.attrs.get("SWEEPS_COMMITTED", 0)),
             }
         status["bands"] = bands
@@ -108,6 +112,66 @@ def _ovs_files(source: Path) -> list[Path]:
     return files
 
 
+def _sweep_starts_us(meta: dict, base: Path, nsweeps: int, fallback_us: int):
+    """Instantes de início de cada varredura do bloco ``sweeps.bin``.
+
+    Usa ``sweep_started_us`` (campanhas novas), as durações medidas
+    (``sweep_durations_s``) ancoradas no ``mtime`` do ``meta.json``, ou o
+    instante do arquivo como último recurso. ``None`` mantém a cadência
+    nominal do writer.
+    """
+
+    explicit = meta.get("sweep_started_us") or []
+    if nsweeps > 0 and len(explicit) == nsweeps:
+        return [int(value) for value in explicit]
+    durations = meta.get("sweep_durations_s") or []
+    if nsweeps <= 0 or len(durations) < nsweeps - 1:
+        return None
+    meta_path = base / "meta.json"
+    total_us = int(sum(float(d) for d in durations[: nsweeps - 1]) * 1_000_000)
+    try:
+        end_us = int(meta_path.stat().st_mtime * 1_000_000)
+    except OSError:
+        end_us = fallback_us + total_us
+    start_us = end_us - total_us
+    values = [start_us]
+    for duration in durations[: nsweeps - 1]:
+        values.append(values[-1] + int(float(duration) * 1_000_000))
+    return values
+
+
+def _ovs_times(source: Path) -> list[tuple[int, int]]:
+    """``(início, fim)`` em epoch de cada OVS, na ordem de ``_ovs_files``.
+
+    Prefere ``campaign.json`` (``ovs_start``/``ovs_end``); campanhas antigas
+    caem no ``mtime`` do ``.bin`` (instante em que o sweep terminou).
+    """
+
+    campaign: dict = {}
+    campaign_path = source / "campaign.json"
+    if campaign_path.exists():
+        try:
+            campaign = json.loads(campaign_path.read_text(encoding="utf-8"))
+        except Exception:  # pragma: no cover - defensivo
+            campaign = {}
+    times: list[tuple[int, int]] = []
+    for phase in ("ovs_start", "ovs_end"):
+        records = campaign.get(phase) or []
+        phase_files = sorted((source / phase).glob("*.bin"))
+        for offset, path in enumerate(phase_files):
+            record = records[offset] if offset < len(records) else {}
+            try:
+                started = datetime.fromisoformat(record["started_utc"])
+                finished = datetime.fromisoformat(record["finished_utc"])
+                times.append((int(started.timestamp()), int(finished.timestamp())))
+                continue
+            except (KeyError, TypeError, ValueError):
+                pass
+            end = int(path.stat().st_mtime)
+            times.append((end, end))
+    return times
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Gera FITS/HDF5 de bancada")
     parser.add_argument("run", nargs="?", help="diretório com sweeps.bin/meta.json")
@@ -121,6 +185,12 @@ def main(argv: list[str] | None = None) -> int:
         type=int,
         default=100,
         help="valor de AGC/PWM efetivamente usado na aquisição (metadados)",
+    )
+    parser.add_argument(
+        "--focus",
+        type=int,
+        default=-1,
+        help="focuscode efetivo da aquisição; -1 = não registrado",
     )
     parser.add_argument("--filetime", type=int, default=86400)
     parser.add_argument(
@@ -169,6 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         "n_channels": len(freqs),
         "ovs_files": len(_ovs_files(source)) if campaign else 0,
         "ovs_lo_mhz": ovs_lo,
+        "focuscode": args.focus,
         "power_unit": "dB",
         "files": {},
     }
@@ -185,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
             instrument=args.instrument,
             samplerate=args.samplerate,
             agclevel=args.agc,
+            focuscode=args.focus,
             unified_hdf5=args.unified,
             titlecomment=f"bench campaign {created.isoformat(timespec='seconds')}",
         )
@@ -195,9 +267,15 @@ def main(argv: list[str] | None = None) -> int:
             logger=logprintf,
         )
         engine.start_run(base_ts_us)
-        engine.write_data_buffer(raw, base_ts_us)
+        nsweeps = len(raw) // len(freqs)
+        engine.write_data_buffer(
+            raw,
+            base_ts_us,
+            timestamps_us=_sweep_starts_us(meta, _base, nsweeps, base_ts_us),
+        )
 
         if campaign and fmt in ("hdf5", "both"):
+            ovs_times = _ovs_times(source)
             for index, path in enumerate(_ovs_files(source)):
                 values = path.read_bytes()
                 tuner = [
@@ -209,12 +287,18 @@ def main(argv: list[str] | None = None) -> int:
                     OVSItem(freq=ovs_freqs[position], value=int(value))
                     for position, value in enumerate(values)
                 ]
-                engine.save_overview_hdf5(points, int(created.timestamp()) + index + 1)
+                t_start, t_end = ovs_times[index]
+                engine.save_overview_hdf5(points, t_end, t_start_epoch=t_start)
 
         engine.close_run()
 
+        patterns = {
+            "fits": ("*.fits",),
+            "hdf5": ("*.h5",),
+            "both": ("*.fits", "*.h5"),
+        }.get(fmt, ("*.fits", "*.h5"))
         summary["files"][fmt] = sorted(
-            str(p) for pattern in ("*.fits", "*.h5") for p in data_dir.glob(pattern)
+            str(p) for pattern in patterns for p in data_dir.glob(pattern)
         )
 
     fits_files = [f for f in summary["files"].get("fits", []) if f.endswith(".fits")]

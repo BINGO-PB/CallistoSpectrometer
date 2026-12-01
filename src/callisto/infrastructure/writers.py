@@ -55,6 +55,8 @@ class DataWriterEngine:
         # Buffers para gravação em blocos (band_0).
         self._hdf5_pending: list[Any] = []
         self._hdf5_pending_times: list[float] = []
+        self._hdf5_pending_focus: list[int] = []
+        self._hdf5_pending_agc: list[int] = []
         self._hdf5_run_started = False
 
         # Prefixo que identifica o arquivo corrente (ver ``_sync_prefix``).
@@ -70,6 +72,11 @@ class DataWriterEngine:
 
         # Escala de potência (dígitos do ADC -> dB).
         self._power = PowerScale.from_config(config)
+
+        # Estado efetivo da cadeia de RF (o pipeline troca o ``fs`` sem
+        # alterar o ``callisto.cfg``; cada varredura é rotulada com ele).
+        self._focuscode_active = int(getattr(config, "focuscode", 0) or 0)
+        self._agclevel_active = int(getattr(config, "agclevel", 0) or 0)
 
         self._zmq_pub: Any = None
         self._zmq_enabled = False
@@ -115,6 +122,21 @@ class DataWriterEngine:
         if v in ("hdf5", "h5"):
             return "hdf5"
         return "fits"
+
+    def set_rf_state(
+        self, focuscode: int | None = None, agclevel: int | None = None
+    ) -> None:
+        """Registra o estado efetivo da cadeia de RF para os próximos dados.
+
+        O pipeline troca o ``focuscode`` com ``fsxy`` (``set_focus_code``) sem
+        alterar o ``callisto.cfg``; o writer grava o valor efetivo em cada
+        varredura para que ``SKY``/``COLD``/``WARM``/``HOT`` não se misturem.
+        """
+
+        if focuscode is not None:
+            self._focuscode_active = int(focuscode)
+        if agclevel is not None:
+            self._agclevel_active = int(agclevel)
 
     def fits_init(self) -> bool:
         try:
@@ -272,8 +294,8 @@ class DataWriterEngine:
         hdr["TIME-END"] = self._utc_iso_from_us(end_ts_us).split("T")[1].rstrip("Z")
         hdr["SAMPRATE"] = int(self._config.samplerate)
         hdr["NCHAN"] = int(self._config.nchannels)
-        hdr["FOCUSCOD"] = int(self._config.focuscode)
-        hdr["AGCLEVEL"] = int(self._config.agclevel)
+        hdr["FOCUSCOD"] = int(self._focuscode_active)
+        hdr["AGCLEVEL"] = int(self._agclevel_active)
         hdr["CHGPUMP"] = int(self._config.chargepump)
         hdr["CLOCKSRC"] = int(self._config.clocksource)
 
@@ -294,7 +316,7 @@ class DataWriterEngine:
         # Frequency file and AGC level names consistent with template.
         if getattr(self._config, "frqfile", ""):
             hdr["FRQFILE"] = str(self._config.frqfile)
-        hdr["PWM_VAL"] = int(self._config.agclevel)
+        hdr["PWM_VAL"] = int(self._agclevel_active)
 
         return hdr
 
@@ -312,8 +334,8 @@ class DataWriterEngine:
         tpl["DATE-OBS"] = self._utc_iso_from_us(ts_us)
         tpl["SAMPRATE"] = int(self._config.samplerate)
         tpl["NCHAN"] = int(self._config.nchannels)
-        tpl["FOCUSCOD"] = int(self._config.focuscode)
-        tpl["AGCLEVEL"] = int(self._config.agclevel)
+        tpl["FOCUSCOD"] = int(self._focuscode_active)
+        tpl["AGCLEVEL"] = int(self._agclevel_active)
         tpl["CHGPUMP"] = int(self._config.chargepump)
         tpl["CLOCKSRC"] = int(self._config.clocksource)
 
@@ -328,7 +350,8 @@ class DataWriterEngine:
         tpl = dict(self._hdf5_attrs_template.get("overview_file_attributes", {}))
         tpl["INSTRUME"] = str(self._config.instrument)
         tpl["DATE-OBS"] = self._utc_iso_from_us(ts_us)
-        tpl["AGCLEVEL"] = int(self._config.agclevel)
+        tpl["FOCUSCOD"] = int(self._focuscode_active)
+        tpl["AGCLEVEL"] = int(self._agclevel_active)
         tpl["CLOCKSRC"] = int(self._config.clocksource)
         tpl["FILETIME"] = int(self._config.filetime)
         return tpl
@@ -347,7 +370,12 @@ class DataWriterEngine:
             self._fits_current_start = ts_us
             self._fits_current_path = self._fits_new_path(ts_us)
 
-    def _build_matrix_and_axes(self, buf_bytes: bytes, ts_us: int):
+    def _build_matrix_and_axes(
+        self,
+        buf_bytes: bytes,
+        ts_us: int,
+        timestamps_us=None,
+    ):
         np = importlib.import_module("numpy")
         raw = np.frombuffer(buf_bytes, dtype=np.uint8)
 
@@ -367,21 +395,25 @@ class DataWriterEngine:
 
         freqs = []
         for i in range(used_nchan):
-            if i < len(channel_frequencies_mhz):
-                freqs.append(float(channel_frequencies_mhz[i]))
-            else:
-                freqs.append(float(i))
+            i_ok = i < len(channel_frequencies_mhz)
+            freqs.append(float(channel_frequencies_mhz[i]) if i_ok else float(i))
 
         nsweeps = int(matrix.shape[0]) if matrix.ndim == 2 else 1
-        step_us = int(1_000_000 / max(1, int(self._config.samplerate)))
-        timestamps_us = np.array(
-            [int(ts_us) + i * step_us for i in range(nsweeps)], dtype=np.int64
-        )
+        # Um buffer pode reunir N varreduras (ex.: ``hw_make_products``). Sem
+        # timestamps medidos, a cadência é nominal (``samplerate``); quando o
+        # chamador os fornece, cada linha recebe o seu instante real.
+        explicit = list(timestamps_us) if timestamps_us is not None else []
+        if len(explicit) == nsweeps:
+            values = [int(value) for value in explicit]
+        else:
+            step_us = int(1_000_000 / max(1, int(self._config.samplerate)))
+            values = [int(ts_us) + i * step_us for i in range(nsweeps)]
+        stamps = np.array(values, dtype=np.int64)
         timestamps_iso = np.array(
-            [self._utc_iso_from_us(int(t)) for t in timestamps_us], dtype="S32"
+            [self._utc_iso_from_us(int(t)) for t in stamps], dtype="S32"
         )
 
-        return matrix, np.array(freqs, dtype=np.float64), timestamps_us, timestamps_iso
+        return matrix, np.array(freqs, dtype=np.float64), stamps, timestamps_iso
 
     def _raw_to_db(self, matrix):
         """Converte dígitos do ADC em dB usando a escala de potência."""
@@ -401,18 +433,20 @@ class DataWriterEngine:
         }
         return cards
 
-    def _fits_write_buffer(self, buf_bytes: bytes, ts_us: int) -> None:
+    def _fits_write_buffer(
+        self, buf_bytes: bytes, ts_us: int, timestamps_us=None
+    ) -> None:
         if not buf_bytes:
             return
 
         self._fits_rotate_if_needed(ts_us)
         os.makedirs(self._config.datadir, exist_ok=True)
 
-        matrix, freqs, timestamps_us, timestamps_iso = self._build_matrix_and_axes(
-            buf_bytes, ts_us
+        matrix, freqs, stamps_us, timestamps_iso = self._build_matrix_and_axes(
+            buf_bytes, ts_us, timestamps_us
         )
         matrix = self._raw_to_db(matrix)
-        end_ts_us = int(timestamps_us[-1]) if timestamps_us.size else int(ts_us)
+        end_ts_us = int(stamps_us[-1]) if stamps_us.size else int(ts_us)
 
         path = self._fits_current_path
         if path is None:  # pragma: no cover - defensive
@@ -445,11 +479,9 @@ class DataWriterEngine:
         time_hdu = self._astropy_fits.BinTableHDU.from_columns(
             [
                 self._astropy_fits.Column(
-                    name="SWEEP", format="J", array=list(range(len(timestamps_us)))
+                    name="SWEEP", format="J", array=list(range(len(stamps_us)))
                 ),
-                self._astropy_fits.Column(
-                    name="UNIX_US", format="K", array=timestamps_us
-                ),
+                self._astropy_fits.Column(name="UNIX_US", format="K", array=stamps_us),
                 self._astropy_fits.Column(
                     name="UTC_ISO", format="32A", array=timestamps_iso
                 ),
@@ -513,14 +545,56 @@ class DataWriterEngine:
                 dtype="f8",
                 chunks=(1024,),
             )
+        self._ensure_row_metadata(grp, int(grp["data"].shape[0]))
         grp.attrs.setdefault("BAND", band)
         grp.attrs.setdefault("NCHAN", int(nchan))
         grp.attrs.setdefault("TIME_UNIT", "unix_s")
         grp.attrs.setdefault("BUNIT", POWER_UNIT)
         return grp
 
-    def _append_rows(self, grp, rows, times) -> int:
-        """Faz append de *rows* e *times* nos datasets redimensionáveis."""
+    def _ensure_row_metadata(self, grp, rows: int) -> None:
+        """Garante as colunas por varredura ``focuscode``/``agclevel``/``t_start``.
+
+        Arquivos criados antes destas colunas recebem estado desconhecido
+        (``-1``) e o próprio ``time`` como ``t_start``; nada é perdido.
+        """
+
+        np = importlib.import_module("numpy")
+        known = min(rows, int(grp["time"].shape[0]))
+        for name, dtype, fill in (
+            ("focuscode", "i2", -1),
+            ("agclevel", "i2", -1),
+            ("t_start", "f8", float("nan")),
+        ):
+            if name not in grp:
+                ds = grp.create_dataset(
+                    name,
+                    shape=(rows,),
+                    maxshape=(None,),
+                    dtype=dtype,
+                    chunks=(1024,),
+                )
+                if rows and name == "t_start":
+                    ds[:] = float("nan")
+                    if known:
+                        ds[:known] = np.asarray(grp["time"][:known], dtype="f8")
+                elif rows:
+                    ds[:] = fill
+                continue
+            ds = grp[name]
+            if int(ds.shape[0]) != rows:
+                ds.resize((rows,))
+
+    def _append_rows(
+        self,
+        grp,
+        rows,
+        times,
+        focuscode: list[int] | None = None,
+        agclevel: list[int] | None = None,
+        t_start=None,
+    ) -> int:
+        """Faz append de *rows*, *times* e do estado de RF de cada varredura."""
 
         data = grp["data"]
         time_ds = grp["time"]
@@ -532,8 +606,31 @@ class DataWriterEngine:
         data[n0 : n0 + n, :] = rows
         time_ds.resize((n0 + n,))
         time_ds[n0 : n0 + n] = times
+        self._append_column(grp, "focuscode", focuscode, n0, n, self._focuscode_active)
+        self._append_column(grp, "agclevel", agclevel, n0, n, self._agclevel_active)
+        self._append_column(grp, "t_start", t_start, n0, n, times)
+        if n0 == 0:
+            grp.attrs.setdefault("T_START", float(times[0]))
         grp.attrs["SWEEPS_COMMITTED"] = n0 + n
         return n0 + n
+
+    def _append_column(self, grp, name: str, values, n0: int, n: int, default) -> None:
+        """Append de uma coluna por varredura, aceitando escalar ou lista."""
+
+        np = importlib.import_module("numpy")
+        ds = grp[name]
+        if int(ds.shape[0]) != n0:
+            ds.resize((n0,))
+        ds.resize((n0 + n,))
+        if values is None:
+            values = default
+        if np.isscalar(values):
+            ds[n0 : n0 + n] = values
+            return
+        array = np.asarray(values, dtype=ds.dtype)
+        if array.size != n:
+            array = np.full((n,), default, dtype=ds.dtype)
+        ds[n0 : n0 + n] = array
 
     def _hdf5_attrs_ensure(self, h5f, ts_us: int) -> None:
         """Grava atributos de arquivo/nível superior uma única vez."""
@@ -557,6 +654,47 @@ class DataWriterEngine:
         h5f.attrs["STATE"] = "open"
         h5f.attrs["CREATED_UTC"] = self._utc_iso_from_us(ts_us)
 
+    def _hdf5_overview_attrs_ensure(
+        self, h5f, ts_us: int, nchan: int, obs_us: int | None = None
+    ) -> None:
+        """Atributos de um arquivo HDF5 dedicado ao spectral overview.
+
+        Diferente do arquivo unificado, ``NCHAN`` é o número de canais do OVS
+        (e não o do programa de aquisição) e o template
+        ``overview_file_attributes`` acrescenta ``TYPE`` e ``FILETIME``.
+        """
+
+        if "INSTRUME" in h5f.attrs:
+            return
+        for key, value in self._hdf5_prepare_overview_attrs(ts_us).items():
+            try:
+                h5f.attrs[key] = value
+            except Exception:  # pragma: no cover - defensive
+                pass
+        if obs_us is not None:
+            h5f.attrs["DATE-OBS"] = self._utc_iso_from_us(obs_us)
+        h5f.attrs["LAYOUT"] = "beam_band"
+        h5f.attrs["BUNIT"] = POWER_UNIT
+        h5f.attrs["NCHAN"] = int(nchan)
+        h5f.attrs["DB_PER_COUNT"] = round(self._power.db_per_count, 6)
+        h5f.attrs["POWER_OFFSET_DB"] = round(self._power.offset_db, 6)
+        h5f.attrs["DETECTOR_SENS"] = float(self._config.detector_sens)
+        h5f.attrs["ADC_MV_PER_COUNT"] = float(
+            getattr(self._config, "adc_mv_per_count", 10.0)
+        )
+        h5f.attrs["STATE"] = "open"
+        h5f.attrs["CREATED_UTC"] = self._utc_iso_from_us(ts_us)
+
+    def _mark_hdf5_closed(self, path: str | None, ts_us: int) -> None:
+        """Marca um arquivo HDF5 como fechado (rotação/encerramento)."""
+
+        if not path or self._h5py is None or not os.path.exists(path):
+            return
+        with self._h5py.File(path, "a", libver="latest") as h5f:
+            h5f.attrs["STATE"] = "closed"
+            h5f.attrs["CLOSED_UTC"] = self._utc_iso_from_us(ts_us)
+            h5f.flush()
+
     def recover_astronomy(self, h5f) -> dict[str, int]:
         """Trunca caudas incompletas de um arquivo aberto após um crash."""
 
@@ -574,6 +712,7 @@ class DataWriterEngine:
                 data.resize((count, data.shape[1]))
             if time_ds.shape[0] != count:
                 time_ds.resize((count,))
+            self._truncate_row_metadata(grp, count)
             if count > 1:
                 times = time_ds[:]
                 # Trunca no primeiro ponto fora de ordem (cauda de crash).
@@ -582,10 +721,18 @@ class DataWriterEngine:
                 if keep < count:
                     data.resize((keep, data.shape[1]))
                     time_ds.resize((keep,))
+                    self._truncate_row_metadata(grp, keep)
                     count = keep
             grp.attrs["SWEEPS_COMMITTED"] = count
             recovered[band] = count
         return recovered
+
+    def _truncate_row_metadata(self, grp, count: int) -> None:
+        """Alinha as colunas por varredura ao número de linhas válidas."""
+
+        for name in ("focuscode", "agclevel", "t_start"):
+            if name in grp and int(grp[name].shape[0]) != count:
+                grp[name].resize((count,))
 
     def start_run(self, ts_us: int) -> None:
         """Cria o arquivo HDF5 e a estrutura antes da primeira medida.
@@ -609,6 +756,10 @@ class DataWriterEngine:
         nchan = max(1, len(freqs) if freqs else int(self._config.nchannels))
         with self._h5py.File(path, "a", libver="latest") as h5f:
             self._hdf5_attrs_ensure(h5f, ts_us)
+            if h5f.attrs.get("STATE") == "closed":
+                h5f.attrs["STATE"] = "open"
+                if "CLOSED_UTC" in h5f.attrs:
+                    del h5f.attrs["CLOSED_UTC"]
             if "beam_0/band_0/astronomy_data" not in h5f:
                 self._ensure_astronomy(h5f, "band_0", nchan, BAND0_DTYPE, freqs)
             recovered = self.recover_astronomy(h5f)
@@ -625,8 +776,16 @@ class DataWriterEngine:
         np = importlib.import_module("numpy")
         rows = np.concatenate(self._hdf5_pending, axis=0)
         times = np.asarray(self._hdf5_pending_times, dtype="f8")
+        focus = list(self._hdf5_pending_focus)
+        agc = list(self._hdf5_pending_agc)
         self._hdf5_pending.clear()
         self._hdf5_pending_times.clear()
+        self._hdf5_pending_focus.clear()
+        self._hdf5_pending_agc.clear()
+        if len(focus) != len(times):
+            focus = [self._focuscode_active] * len(times)
+        if len(agc) != len(times):
+            agc = [self._agclevel_active] * len(times)
 
         first_us = int(times[0] * 1_000_000) if times.size else 0
         self._hdf5_rotate_if_needed(first_us)
@@ -644,7 +803,7 @@ class DataWriterEngine:
             if grp is None:
                 return
             self.recover_astronomy(h5f)
-            self._append_rows(grp, rows, times)
+            self._append_rows(grp, rows, times, focus, agc, times)
             h5f.flush()
 
     def close_run(self) -> None:
@@ -664,29 +823,51 @@ class DataWriterEngine:
                         )
                     )
                     h5f.flush()
+        if not self._unified_hdf5() and self._ovs_hdf5_current_path:
+            self._mark_hdf5_closed(
+                self._ovs_hdf5_current_path,
+                int(
+                    datetime.datetime.now(datetime.timezone.utc).timestamp() * 1_000_000
+                ),
+            )
         self._hdf5_run_started = False
 
-    def _hdf5_write_buffer(self, buf_bytes: bytes, ts_us: int) -> None:
+    def rotate_hdf5(self, ts_us: int) -> None:
+        """Fecha o arquivo corrente e abre o próximo (rotação por amostras)."""
+
+        self.close_run()
+        self._hdf5_current_path = None
+        self._hdf5_current_start = 0
+        self.start_run(ts_us)
+
+    def _hdf5_write_buffer(
+        self, buf_bytes: bytes, ts_us: int, timestamps_us=None
+    ) -> None:
         """Acumula um buffer para gravação em blocos em ``beam_0/band_0``."""
 
         if not buf_bytes:
             return
         np = importlib.import_module("numpy")
-        matrix, _freqs, timestamps_us, _iso = self._build_matrix_and_axes(
-            buf_bytes, ts_us
+        matrix, _freqs, stamps_us, _iso = self._build_matrix_and_axes(
+            buf_bytes, ts_us, timestamps_us
         )
-        times = np.asarray(timestamps_us, dtype="f8") / 1_000_000.0
+        times = np.asarray(stamps_us, dtype="f8") / 1_000_000.0
+        nsweeps = int(matrix.shape[0])
         self._hdf5_pending.append(self._raw_to_db(matrix))
         self._hdf5_pending_times.extend(float(value) for value in times)
+        self._hdf5_pending_focus.extend([self._focuscode_active] * nsweeps)
+        self._hdf5_pending_agc.extend([self._agclevel_active] * nsweeps)
         every = max(1, int(getattr(self._config, "hdf5_flush_every", 10) or 10))
         if len(self._hdf5_pending) >= every:
             self.flush_hdf5()
 
-    def write_data_buffer(self, buf_bytes: bytes, ts_us: int) -> None:
+    def write_data_buffer(
+        self, buf_bytes: bytes, ts_us: int, timestamps_us=None
+    ) -> None:
         if self._zmq_enabled and self._zmq_pub is not None and buf_bytes:
             try:
-                matrix, freqs, timestamps_us, _ = self._build_matrix_and_axes(
-                    buf_bytes, ts_us
+                matrix, freqs, stamps_z, _ = self._build_matrix_and_axes(
+                    buf_bytes, ts_us, timestamps_us
                 )
                 self._zmq_pub.publish_frame(
                     instrument=self._config.instrument,
@@ -695,7 +876,7 @@ class DataWriterEngine:
                     nchannels=int(self._config.nchannels),
                     matrix=matrix,
                     freqs_mhz=freqs,
-                    timestamps_us=timestamps_us,
+                    timestamps_us=stamps_z,
                     extra_meta={
                         "filetime": int(self._config.filetime),
                         "output_format": str(self._config.output_format),
@@ -703,6 +884,8 @@ class DataWriterEngine:
                         "unit": "counts",
                         "db_per_count": round(self._power.db_per_count, 6),
                         "power_offset_db": round(self._power.offset_db, 6),
+                        "focuscode": int(self._focuscode_active),
+                        "agclevel": int(self._agclevel_active),
                     },
                 )
             except Exception as e:  # pragma: no cover - defensive
@@ -712,11 +895,11 @@ class DataWriterEngine:
         if backend in ("fits", "both"):
             if self._astropy_fits is None and not self.fits_init():
                 return
-            self._fits_write_buffer(buf_bytes, ts_us)
+            self._fits_write_buffer(buf_bytes, ts_us, timestamps_us)
         if backend in ("hdf5", "both"):
             if self._h5py is None and not self.hdf5_init():
                 return
-            self._hdf5_write_buffer(buf_bytes, ts_us)
+            self._hdf5_write_buffer(buf_bytes, ts_us, timestamps_us)
 
     def _overview_hdf5_new_path(self, ts_us: int) -> str:
         dt = datetime.datetime.fromtimestamp(
@@ -737,6 +920,7 @@ class DataWriterEngine:
             return  # rotação desligada: um arquivo por prefixo
         elapsed = (ts_us - self._ovs_hdf5_current_start) / 1_000_000
         if elapsed >= filetime:
+            self._mark_hdf5_closed(self._ovs_hdf5_current_path, ts_us)
             self._ovs_hdf5_current_start = ts_us
             self._ovs_hdf5_current_path = self._overview_hdf5_new_path(ts_us)
 
@@ -778,7 +962,12 @@ class DataWriterEngine:
             return
         self._logger(1, "Overview: eixo gravado difere do atual; mantendo o antigo")
 
-    def save_overview_hdf5(self, points: list[OVSItem], ts_epoch: int) -> None:
+    def save_overview_hdf5(
+        self,
+        points: list[OVSItem],
+        ts_epoch: int,
+        t_start_epoch: int | None = None,
+    ) -> None:
         if not points:
             return
         if self._h5py is None and not self.hdf5_init():
@@ -786,6 +975,8 @@ class DataWriterEngine:
 
         np = importlib.import_module("numpy")
         ts_us = int(ts_epoch * 1_000_000)
+        start_epoch = int(t_start_epoch if t_start_epoch is not None else ts_epoch)
+        start_us = int(start_epoch * 1_000_000)
         if self._unified_hdf5():
             self._hdf5_rotate_if_needed(ts_us)
             target_dir = self._config.datadir
@@ -818,7 +1009,16 @@ class DataWriterEngine:
         times = np.asarray([float(ts_epoch)], dtype="f8")
 
         with self._h5py.File(path, "a", libver="latest") as h5f:
-            self._hdf5_attrs_ensure(h5f, ts_us)
+            if self._unified_hdf5():
+                self._hdf5_attrs_ensure(h5f, ts_us)
+            else:
+                self._hdf5_overview_attrs_ensure(
+                    h5f, ts_us, len(points), obs_us=start_us
+                )
+                if "STATE" in h5f.attrs:
+                    h5f.attrs["STATE"] = "open"
+                if "CLOSED_UTC" in h5f.attrs:
+                    del h5f.attrs["CLOSED_UTC"]
             grp = self._ensure_astronomy(
                 h5f, "band_1", int(row.shape[1]), BAND1_DTYPE, freqs
             )
@@ -829,7 +1029,14 @@ class DataWriterEngine:
             grp.attrs["BUNIT"] = POWER_UNIT
             self._ensure_ascending_axis(grp, freqs)
             self.recover_astronomy(h5f)
-            self._append_rows(grp, row, times)
+            self._append_rows(
+                grp,
+                row,
+                times,
+                [self._focuscode_active],
+                [self._agclevel_active],
+                [float(start_epoch)],
+            )
             h5f.flush()
 
 

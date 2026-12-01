@@ -148,13 +148,18 @@ def _run_overviews(
     outdir: Path,
     label: str,
     agc: int = 0,
-) -> None:
+    focus: int = 0,
+) -> list[dict]:
     outdir.mkdir(parents=True, exist_ok=True)
     program = ["T0", f"M{delay}", f"F0{f0:07.3f}", f"L{n_channels}", "%4"]
     if agc > 0:
         program.insert(0, f"O{agc}")
+    if focus > 0:
+        program.insert(0, f"fs{focus:02d}")
+    records: list[dict] = []
     for index in range(1, count + 1):
         started = time.monotonic()
+        started_utc = datetime.now(timezone.utc)
         port.query("S0\r", 0.8)
         port.query("D0\r", 0.4)
         _send_program(port, program)
@@ -169,12 +174,23 @@ def _run_overviews(
         if not holder:
             print(f"   ✗ {label} {index}/{count}: sem sweep")
             continue
-        (outdir / f"{label}_{index:03d}.bin").write_bytes(holder[0])
-        print(
-            f"   ✔ {label} {index}/{count} em {time.monotonic() - started:.1f}s "
-            f"{_stats(holder[0])}"
+        path = outdir / f"{label}_{index:03d}.bin"
+        path.write_bytes(holder[0])
+        elapsed = round(time.monotonic() - started, 1)
+        records.append(
+            {
+                "file": path.name,
+                "started_utc": started_utc.isoformat(timespec="seconds"),
+                "finished_utc": datetime.now(timezone.utc).isoformat(
+                    timespec="seconds"
+                ),
+                "elapsed_s": elapsed,
+                "stats": _stats(holder[0]),
+            }
         )
+        print(f"   ✔ {label} {index}/{count} em {elapsed:.1f}s {_stats(holder[0])}")
     port.query("S0\r", 1.0)
+    return records
 
 
 def _run_acquisition(
@@ -185,25 +201,33 @@ def _run_acquisition(
     seconds: float,
     outdir: Path,
     agc: int = 0,
+    focus: int = 0,
 ) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     program = ["T0", f"M{delay}", f"F0{f0:07.3f}", f"L{n_channels}", "%4"]
     if agc > 0:
         program.insert(0, f"O{agc}")
+    if focus > 0:
+        program.insert(0, f"fs{focus:02d}")
     port.query("S0\r", 0.8)
     port.query("D0\r", 0.4)
     _send_program(port, program)
     port.write("P2\r")
     time.sleep(0.05)
     port.write("S1\r")
+    mono_start = time.monotonic()
+    wall_start = time.time()
 
     reader = SweepReader(n_channels)
     sweeps: list[bytes] = []
     timings: list[float] = []
+    finished_us: list[int] = []
 
     def on_sweep(count: int, sweep: bytes) -> None:
         sweeps.append(sweep)
-        timings.append(time.monotonic())
+        now = time.monotonic()
+        timings.append(now)
+        finished_us.append(int((wall_start + (now - mono_start)) * 1_000_000))
         print(f"   ✔ aquisição sweep {count} {_stats(sweep)}")
 
     _read_until_sweeps(port, reader, None, seconds, on_sweep)
@@ -211,6 +235,9 @@ def _run_acquisition(
 
     (outdir / "sweeps.bin").write_bytes(b"".join(sweeps))
     durations = [round(timings[i] - timings[i - 1], 3) for i in range(1, len(timings))]
+    # O primeiro sweep começa junto com o ``S1``; os seguintes, quando o
+    # anterior termina (o ``P2`` seguinte é imediato).
+    started_us = [int(wall_start * 1_000_000)] + finished_us[:-1]
     meta = {
         "program": program,
         "n_channels": n_channels,
@@ -220,6 +247,8 @@ def _run_acquisition(
         if durations
         else None,
         "sweep_durations_s": durations,
+        "sweep_started_us": started_us,
+        "sweep_finished_us": finished_us,
         "messages": reader.messages,
         "stats": [_stats(s) for s in sweeps],
     }
@@ -247,6 +276,12 @@ def main(argv: list[str] | None = None) -> int:
         help="comando O (ganho do tuner) enviado antes de cada programa; "
         "0 desativa (default 100, igual ao [agclevel] do callisto.cfg)",
     )
+    parser.add_argument(
+        "--focus",
+        type=int,
+        default=0,
+        help="focuscode (fsxy) enviado antes de cada programa; 0 nao envia",
+    )
     parser.add_argument("--acquire-seconds", type=float, default=240.0)
     args = parser.parse_args(argv)
 
@@ -265,10 +300,11 @@ def main(argv: list[str] | None = None) -> int:
         "started_utc": started.isoformat(timespec="seconds"),
         "port": args.port,
         "agc": args.agc,
+        "focus": args.focus,
     }
     try:
         print(f"\n[1/3] {args.ovs_count} overviews iniciais")
-        _run_overviews(
+        summary["ovs_start"] = _run_overviews(
             port,
             args.ovs_f0,
             args.ovs_channels,
@@ -277,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
             out / "ovs_start",
             "ovs",
             args.agc,
+            args.focus,
         )
 
         print(f"\n[2/3] aquisição contínua por {args.acquire_seconds:.0f}s")
@@ -288,10 +325,11 @@ def main(argv: list[str] | None = None) -> int:
             args.acquire_seconds,
             out / "acquire",
             args.agc,
+            args.focus,
         )
 
         print(f"\n[3/3] {args.ovs_count} overviews finais")
-        _run_overviews(
+        summary["ovs_end"] = _run_overviews(
             port,
             args.ovs_f0,
             args.ovs_channels,
@@ -300,6 +338,7 @@ def main(argv: list[str] | None = None) -> int:
             out / "ovs_end",
             "ovs",
             args.agc,
+            args.focus,
         )
     finally:
         port.close()

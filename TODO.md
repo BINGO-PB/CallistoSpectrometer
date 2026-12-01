@@ -43,6 +43,9 @@ estão em `src/callisto/infrastructure/resources/*.json`.
       `/OVERVIEW…`) com rotação comum.
 - [x] Campanha de bancada (`scripts/hw_campaign.py`) e geração de produtos
       combinados (`hw_make_products.py --campaign --unified`).
+- [x] Aquisição contínua no padrão do daemon C (`S1`+`GE`, `GS/GA`,
+      `T/O/C`, `FS<focus><focus-1>`, 10 bits em 4 hex, sem `P2`), com
+      FITS canônico em `digits` e HDF5 em dB; EEPROM verificada no início.
 
 ---
 
@@ -165,6 +168,10 @@ Marcadores em `tests/hardware/`; ver `tests/hardware/README.md`.
         - Metadados da observação indicam SKY, COLD, WARM, HOT, eixo de frequencias e eixo temporal em segundos + t_start. Unidade de tempo nos metadados.
         - Uma observação reutiliza a mesma estrutura hdf ao longo de 24h, quando arquivo é rotacionado.
         - Dados de spectral overview e pograma de frequencia podem ocupar o mesmo arpuivo hdf, em hierarquias próprias com seu eixo temporal continuo e frequencia constante.
+    - [x] metadados por varredura (`focuscode`, `agclevel`, `t_start`) e
+          `T_START` por banda; `-1` marca estado não registrado.
+    - [ ] hierarquia `astronomy` (sky) vs `calibration` (hot/warm/cold), com
+          rótulo de estado por observação (hoje o estado é só por varredura).
 
 ---
 

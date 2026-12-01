@@ -9,18 +9,36 @@ CALLISTO_<INSTRUME>_<YYYYmmdd_HHMMSS>.h5
     │   └── astronomy_data/
     │       ├── data        (N, nchan)      float32  dB
     │       ├── frequency   (nchan,)        float64  MHz
-    │       └── time        (N,)            float64  (unix seconds)
+    │       ├── time        (N,)            float64  (unix seconds)
+    │       ├── focuscode   (N,)            int16    (fsxy de cada sweep)
+    │       ├── agclevel    (N,)            int16    (PWM do AGC)
+    │       └── t_start     (N,)            float64  (unix seconds)
     └── band_1/                 # spectral overview (OVS)
         └── astronomy_data/
             ├── data        (M, nchan_ovs)  float32  dB
             ├── frequency   (nchan_ovs,)    float64  MHz
-            └── time        (M,)            float64  (unix seconds)
+            ├── time        (M,)            float64  (unix seconds)
+            ├── focuscode   (M,)            int16
+            ├── agclevel    (M,)            int16
+            └── t_start     (M,)            float64  (unix seconds)
 ```
 
 - `data` é **uma matriz única**; cada sweep faz *append* de uma linha.
-- `time` é o eixo temporal implícito de cada banda (mesma ordem das linhas de
-  `data`); não há dataset de tempo por sweep.
+- `time` é o instante de **início** de cada sweep (unix seconds); `t_start`
+  é o início da medida correspondente (igual a `time` em `band_0` e o começo
+  do sweep de ~39 s em `band_1`, cujo `time` é gravado no fim).
+- `focuscode`/`agclevel` registram o estado **efetivo** da cadeia de RF por
+  varredura: o pipeline troca o `fsxy` sem alterar o `callisto.cfg`, então o
+  valor do arquivo é o que foi enviado ao receptor. `-1` significa “não
+  registrado” (arquivos antigos e produtos de bancada sem `--focus`).
+- Arquivos criados antes destas colunas as recebem no primeiro *append*:
+  estado desconhecido (`-1`) e `t_start = time` para as linhas antigas.
 - `frequency` é fixo por banda (eixo de frequência do programa/overview).
+
+> No modo `legacy` (aquisição contínua canônica), o HDF5 continua em dB
+> com o layout abaixo; em paralelo, o `LegacyWriterEngine` grava o FITS
+> canônico em `digits` (imagem primária `tempo × frequência` + tabela
+> `TIME/FREQUENCY`). Os dois produtos descrevem a mesma aquisição.
 
 ## Unidade dos dados: dB
 
@@ -60,8 +78,9 @@ Origem dos dois parâmetros (ver `docs/refs/`):
 `DB_PER_COUNT`, `POWER_OFFSET_DB`, `DETECTOR_SENS`, `ADC_MV_PER_COUNT`.
 
 **Grupo `astronomy_data`**: `BAND` (`band_0`/`band_1`), `NCHAN`, `BUNIT="dB"`,
-`TIME_UNIT="unix_s"`, `SWEEPS_COMMITTED` (linhas já gravadas). Em `band_1`
-também `LAYOUT="overview"` e `COLUMNS="frequency_mhz,power_db"`.
+`TIME_UNIT="unix_s"`, `SWEEPS_COMMITTED` (linhas já gravadas) e `T_START`
+(instante unix do primeiro sweep da banda). Em `band_1` também
+`LAYOUT="overview"` e `COLUMNS="frequency_mhz,power_db"`.
 
 Arquivos gerados por versões anteriores (dados `uint8`, em *digits*) não
 recebem *append*: o writer detecta a incompatibilidade de dtype e registra o
@@ -93,8 +112,12 @@ estrutura.
 ## Modo não unificado
 
 Sem `[unified_hdf5]=1`, o overview vai para `ovsdir/OVS_<INSTRUME>_<ts>.h5` com
-a mesma estrutura (somente `beam_0/band_1`). Com `unified_hdf5=1`, dados e OVS
-compartilham o arquivo `CALLISTO_*.h5` e a mesma rotação.
+a mesma estrutura (somente `beam_0/band_1`). Esse arquivo usa os atributos do
+template `overview_file_attributes`: `TYPE="SPECTRAL_OVERVIEW"`, `FILETIME`,
+`NCHAN` = número de canais do OVS (não do programa de aquisição) e
+`STATE`/`CLOSED_UTC` atualizados na rotação e no `close_run`. Com
+`unified_hdf5=1`, dados e OVS compartilham o arquivo `CALLISTO_*.h5` e a mesma
+rotação.
 
 ## FITS (inalterado na estrutura)
 
@@ -125,6 +148,15 @@ dessa ordenação (eixo decrescente) são normalizados na primeira gravação
 seguinte — o eixo e todas as linhas já gravadas são invertidos uma vez, com
 registro em nível 1 no log.
 
+## Tempo em produtos de bancada
+
+`scripts/hw_campaign.py` registra o início/fim de cada OVS
+(`campaign.json`) e de cada varredura (`acquire/meta.json`). O
+`scripts/hw_make_products.py` usa esses instantes para preencher `time` e
+`t_start`; campanhas antigas caem nas durações medidas e no `mtime` dos
+`.bin`. A cadência nominal de `1/samplerate` só é usada quando não há
+nenhuma informação de tempo — não use essa cadência para periodicidade.
+
 ## Validação rápida
 
 ```bash
@@ -136,6 +168,7 @@ with h5py.File("data/CALLISTO_BINGO_YYYYmmdd_HHMMSS.h5") as f:
         g = f[f"beam_0/{band}/astronomy_data"]
         print(band, g["data"].shape, g["data"].dtype,
               g["frequency"].shape, g["time"].shape,
-              g.attrs.get("SWEEPS_COMMITTED"))
+              g["focuscode"][:3], g["t_start"][:1],
+              g.attrs.get("SWEEPS_COMMITTED"), g.attrs.get("T_START"))
 PY
 ```

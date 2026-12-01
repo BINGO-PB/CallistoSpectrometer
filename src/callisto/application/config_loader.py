@@ -111,6 +111,8 @@ def _apply_cfg_pair(cfg: Config, key: str, value: str) -> Config:
         "prefix": "file_prefix",
         "unified_hdf5": "unified_hdf5",
         "hdf5_flush_every": "hdf5_flush_every",
+        "acquisition_mode": "acquisition_mode",
+        "eeprom_verify": "eeprom_verify",
         "net_port": "net_port",
         "schedulefile": "schedulefile",
         "datapath": "datadir",

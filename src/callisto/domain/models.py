@@ -80,6 +80,14 @@ class Config(BaseModel):
     unified_hdf5: bool = False
     # Grava o buffer HDF5 a cada N sweeps (salvamento em blocos).
     hdf5_flush_every: int = 10
+    # Modo da aquisição contínua: ``legacy`` usa a máquina de estados do
+    # receptor (``GS``/``GA``, ``T/O/C``, ``FS``, ``L``, ``S1``, ``GE``,
+    # 10 bits, sem ``P2``), como o daemon C original; ``single_sweep`` mantém
+    # o modo ``P2`` por varredura (usado pelo OVS e pelos testes).
+    acquisition_mode: str = "single_sweep"
+    # Verificação da EEPROM no início do modo legacy: ``0`` lê todos os
+    # canais, ``N>0`` lê uma amostra de N canais e ``-1`` desliga.
+    eeprom_verify: int = -1
 
     # Fields closely mirroring the legacy ``callisto.cfg`` keys ------------------
     rxcomport: str = "/dev/ttyUSB0"

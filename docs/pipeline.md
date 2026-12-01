@@ -67,6 +67,12 @@ caminho de RF (antena, unidade de calibração e híbridos). Ver
 calibração, `00` e `05…63` Tsky em observação normal. Os valores usados nos
 pipelines do BINGO são `37` (cold), `39` (hot) e `63` (céu).
 
+O `antenna_mode` **não** altera o `callisto.cfg`: o valor efetivo é enviado
+como `fsxy` e gravado por varredura em `beam_0/band_*/astronomy_data/focuscode`
+(com `agclevel` e `t_start`). O atributo de arquivo `FOCUSCOD` é o do primeiro
+sweep; para separar cold/hot/sky num mesmo arquivo use a coluna `focuscode`
+(ver `docs/overview_hdf5.md`). `-1` indica estado não registrado.
+
 ### Numeração dos arquivos
 
 O nome é **`<prefix><INSTRUME>_<YYYYmmdd_HHMMSS>.<ext>`**, onde o carimbo é o
