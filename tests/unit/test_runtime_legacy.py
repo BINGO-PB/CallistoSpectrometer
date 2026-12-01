@@ -155,10 +155,13 @@ def test_legacy_program_and_10bit_samples(tmp_path, monkeypatch) -> None:
 
 
 class _FakeFirmwareSerial:
-    """Responde ``FRx`` com as frequências de tuner informadas."""
+    """Responde ``?``/``FRx`` com frequências de tuner determinísticas."""
 
-    def __init__(self, tuners: dict[int, float]) -> None:
+    def __init__(
+        self, tuners: dict[int, float | str], *, version: str = "$CRX:V1.8 / test"
+    ) -> None:
         self._tuners = tuners
+        self._version = version
         self._buffer = ""
         self.writes: list[str] = []
 
@@ -170,11 +173,17 @@ class _FakeFirmwareSerial:
 
     def write(self, payload: str) -> None:
         self.writes.append(payload)
+        if payload.startswith("?"):
+            self._buffer += f"{self._version}\r"
+            return
         if payload.startswith("FR"):
             channel = int(payload[2:].strip())
             tuner = self._tuners.get(channel)
-            if tuner is not None:
-                self._buffer += f"$CRX:Frequency={tuner:.3f}MHz\r"
+            if tuner is None:
+                return
+            text = tuner if isinstance(tuner, str) else f"{tuner:.3f}"
+            sep = "~" if self._version.startswith("$CRX:ChargePump=") else "="
+            self._buffer += f"$CRX:Frequency{sep}{text}MHz\r"
 
     def read_char(self, timeout: float = 1.0) -> str | None:
         if not self._buffer:
@@ -224,3 +233,39 @@ def test_eeprom_verification_aborts_on_mismatch(tmp_path) -> None:
         serial_backend=serial,
     )
     assert daemon._verify_eeprom_legacy() is False
+
+
+def test_read_fr_interprete_decimal_sem_zeros_a_esquerda(tmp_path) -> None:
+    # O firmware manda "825.58" para 825,058 MHz (eeprom.c).
+    serial = _FakeFirmwareSerial({1: "825.58"})
+    daemon = runtime._PythonDaemon(
+        Config(
+            datadir=str(tmp_path / "data"),
+            ovsdir=str(tmp_path / "ovs"),
+            frqfile=str(_frq(tmp_path, 4)),
+            acquisition_mode="legacy",
+            eeprom_verify=-1,
+        ),
+        schedule=[],
+        base_dir=str(tmp_path),
+        serial_backend=serial,
+    )
+    assert daemon._read_fr(1) == pytest.approx(825.058)
+
+
+def test_read_fr_corrige_if_init_do_firmware_15(tmp_path) -> None:
+    # Firmware 1.5 responde com IF_INIT 37,75 (0,05 MHz abaixo do real).
+    serial = _FakeFirmwareSerial({1: "899.950"}, version="$CRX:ChargePump=On")
+    daemon = runtime._PythonDaemon(
+        Config(
+            datadir=str(tmp_path / "data"),
+            ovsdir=str(tmp_path / "ovs"),
+            frqfile=str(_frq(tmp_path, 4)),
+            acquisition_mode="legacy",
+            eeprom_verify=-1,
+        ),
+        schedule=[],
+        base_dir=str(tmp_path),
+        serial_backend=serial,
+    )
+    assert daemon._read_fr(1) == pytest.approx(900.0)

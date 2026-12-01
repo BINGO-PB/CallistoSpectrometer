@@ -40,6 +40,7 @@ from .constants import (
     LEGACY_END_MARKER,
     LEGACY_HEX_DIGITS,
     LEGACY_MAX_VALUE,
+    LEGACY_SYNTH_STEP,
     MAX_MESSAGE,
     MESSAGE_END,
     MESSAGE_START,
@@ -86,6 +87,7 @@ class _PythonDaemon:
         self._frequency_program: FrequencyProgram | None = None
         self._external_lo_mhz = 0.0
         self._eeprom_verified = False
+        self._if_init_correction: float | None = None
         self._legacy_mode = str(
             getattr(cfg, "acquisition_mode", "single_sweep") or "single_sweep"
         ).strip().lower() in {"legacy", "continuous", "state_machine"}
@@ -658,7 +660,12 @@ class _PythonDaemon:
             return False
 
     def _read_fr(self, channel: int, timeout: float = 1.0) -> float | None:
-        """Lê ``FR<canal>`` e devolve a frequência do tuner em MHz."""
+        """Lê ``FR<canal>`` e devolve a frequência do tuner em MHz.
+
+        O firmware imprime a parte decimal **sem zeros à esquerda**
+        (``825.58`` é 825,058 MHz), como o ``download_channels()`` do
+        ``callisto.c`` trata com ``(d1*1000+d2)/1000``.
+        """
 
         try:
             self._serial.write(f"FR{int(channel)}\r")
@@ -669,14 +676,45 @@ class _PythonDaemon:
                 if ch is None:
                     continue
                 text.append(ch)
-                joined = "".join(text)
-                if "Frequency=" in joined and ch == MESSAGE_END:
+                if "Frequency" in "".join(text) and ch == MESSAGE_END:
                     break
-            match = re.search(r"Frequency=(-?\d+(?:\.\d+)?)MHz", "".join(text))
-            return float(match.group(1)) if match else None
+            match = re.search(r"Frequency[=~](-?\d+)\.(\d+)MHz", "".join(text))
+            if match is None:
+                return None
+            if self._if_init_correction is None:
+                self._if_init_correction = self._legacy_if_init_correction()
+            # "825.58" -> 825 + 58/1000, não 825.580.
+            return (
+                int(match.group(1))
+                + int(match.group(2)) / 1000.0
+                + self._if_init_correction
+            )
         except Exception as exc:  # pragma: no cover - defensive
             logprintf(1, "FR%d failed: %s", channel, exc)
             return None
+
+    def _legacy_if_init_correction(self) -> float:
+        """Correção de +0,05 MHz exigida pelo firmware 1.5 (IF_INIT 37,75).
+
+        A resposta a ``?`` identifica a versão: 1.5 começa com
+        ``$CRX:ChargePump=``, 1.7 com ``$CRX:Debug=`` e 1.8 com
+        ``$CRX:V1.8 / ``. Só a 1.5 usa o IF_INIT errado.
+        """
+
+        try:
+            self._serial.write("?\r")
+            deadline = time.time() + 1.0
+            line: list[str] = []
+            while time.time() < deadline:
+                ch = self._serial.read_char(timeout=0.05)
+                if ch is None:
+                    continue
+                if ch == MESSAGE_END:
+                    break
+                line.append(ch)
+            return 0.05 if "".join(line).startswith("$CRX:ChargePump=") else 0.0
+        except Exception:  # pragma: no cover - defensive
+            return 0.0
 
     def _verify_eeprom_legacy(self) -> bool:
         """Confere a EEPROM contra o ``frq*.cfg`` (como ``download_channels``)."""
@@ -697,6 +735,8 @@ class _PythonDaemon:
 
         mismatches = 0
         verified: dict[int, float] = {}
+        if self._if_init_correction is None:
+            self._if_init_correction = self._legacy_if_init_correction()
         self._drain_serial()
         self._serial.write("D1\r")
         time.sleep(0.05)
@@ -710,7 +750,7 @@ class _PythonDaemon:
                     logprintf(1, "EEPROM: sem resposta no canal %d", index + 1)
                     mismatches += 1
                     continue
-                if abs(tuner - expected) > 0.063:
+                if abs(tuner - expected) > 1.01 * LEGACY_SYNTH_STEP:
                     logprintf(
                         0,
                         "EEPROM: canal %d esperado tuner %.3f MHz, lido %.3f MHz",

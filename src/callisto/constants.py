@@ -28,6 +28,10 @@ DATA_HEX_DIGITS: int = 2
 LEGACY_HEX_DIGITS: int = 4
 LEGACY_MAX_VALUE: int = 0x3FF
 LEGACY_END_MARKER: int = 0x2323
+# Passo do sintetizador do tuner (MHz); a EEPROM é comparada com uma
+# tolerância de 1,01 passo, como em ``SYNTHESIZER_RESOLUTION`` no
+# ``eeprom.c`` do daemon C.
+LEGACY_SYNTH_STEP: float = 0.0625
 
 # Tuner range accepted by the firmware (MHz); frequencies outside it must
 # never be sent in a "F0<MHz>" command.
