@@ -293,8 +293,12 @@ class LegacyWriterEngine:
         if pixel_rate is not None:
             self._pixel_rate = max(1, int(pixel_rate))
         nchan = max(1, len(self._get_channels()) or int(self._config.nchannels or 1))
-        filetime = max(1, int(getattr(self._config, "filetime", 60) or 60))
-        self._sweeps_per_file = max(1, (filetime * self._pixel_rate) // nchan)
+        # ``filetime=0`` (modo batch) significa um arquivo por etapa, sem
+        # rotação — o mesmo critério do motor HDF5 (_filetime_s()).
+        filetime = max(0, int(getattr(self._config, "filetime", 60) or 0))
+        self._sweeps_per_file = (
+            max(1, (filetime * self._pixel_rate) // nchan) if filetime > 0 else 0
+        )
         self._sweeps = []
         self._sweeps_start_us = int(ts_us)
         self._rotate_hdf5 = False
@@ -350,7 +354,7 @@ class LegacyWriterEngine:
         if not self._sweeps:
             self._sweeps_start_us = int(ts_us)
         self._sweeps.append(bytes(sweep))
-        if len(self._sweeps) >= self._sweeps_per_file:
+        if self._sweeps_per_file and len(self._sweeps) >= self._sweeps_per_file:
             self._flush_fits()
             self._rotate_hdf5 = True
 

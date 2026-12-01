@@ -1,0 +1,105 @@
+# observations/calibracao_ganho_v1/settings.toml
+# Campanha de calibracao de ganho do receptor: COLD (50 ohms), HOT (+35 dB)
+# e WARM (+35-12 = +23 dB).
+#
+# Cada etapa tem duas fases:
+#   1. 10 OVS consecutivos (13120 canais, M2 -> ~40 s cada, ~6,6 min);
+#   2. 10 min de aquisicao continua com o programa frq00400.
+# O operador confirma o inicio de cada etapa (trigger_start = "operator")
+# depois de trocar o cabo/atenuador na entrada do receptor.
+#
+# Uso: callisto-pipeline observations/calibracao_ganho_v1/settings.toml
+# Copyright BINGO Collaboration. Last modified: 2026-12-01
+
+config = "callisto.cfg"
+
+[pipeline.cold_ovs]
+measurement_mode = 8
+antenna_mode = 1
+interval = 10
+unit = "minutes"
+n_sweeps = 10
+output = "both"
+prefix = "CALLISTO_COLD_"
+trigger_start = "operator"
+trigger_stop = "automatic"
+instructions = """
+COLD = carga de 50 ohms (Tcold, focuscode 01)
+  1. Desligue a fonte de ruido.
+  2. Conecte a carga de 50 ohms na entrada do receptor (sem atenuador).
+  3. Confira que nenhum outro equipamento esta transmitindo na banda.
+"""
+
+[pipeline.cold_0400]
+measurement_mode = 3
+antenna_mode = 1
+interval = 10
+unit = "minutes"
+output = "both"
+prefix = "CALLISTO_COLD_"
+trigger_start = "automatic"
+trigger_stop = "automatic"
+instructions = """
+COLD: mantenha a carga de 50 ohms conectada e nao toque nos cabos.
+"""
+
+[pipeline.hot_ovs]
+measurement_mode = 8
+antenna_mode = 3
+interval = 10
+unit = "minutes"
+n_sweeps = 10
+output = "both"
+prefix = "CALLISTO_HOT_"
+trigger_start = "operator"
+trigger_stop = "automatic"
+instructions = """
+HOT = fonte de ruido +35 dB (Thot, focuscode 03)
+  1. Desconecte a carga de 50 ohms.
+  2. Conecte a fonte de ruido (+35 dB) direto na entrada do receptor,
+     sem o atenuador de 12 dB.
+  3. Ligue a fonte e aguarde estabilizar (~1 min).
+"""
+
+[pipeline.hot_0400]
+measurement_mode = 3
+antenna_mode = 3
+interval = 10
+unit = "minutes"
+output = "both"
+prefix = "CALLISTO_HOT_"
+trigger_start = "automatic"
+trigger_stop = "automatic"
+instructions = """
+HOT: mantenha a fonte de ruido (+35 dB) ligada e nao toque nos cabos.
+"""
+
+[pipeline.warm_ovs]
+measurement_mode = 8
+antenna_mode = 2
+interval = 10
+unit = "minutes"
+n_sweeps = 10
+output = "both"
+prefix = "CALLISTO_WARM_"
+trigger_start = "operator"
+trigger_stop = "automatic"
+instructions = """
+WARM = HOT com 12 dB de atenuacao (+23 dB, Twarm, focuscode 02)
+  1. Desligue a fonte de ruido.
+  2. Insira o atenuador de 12 dB entre a fonte e o receptor.
+  3. Religue a fonte e aguarde estabilizar (~1 min).
+"""
+
+[pipeline.warm_0400]
+measurement_mode = 3
+antenna_mode = 2
+interval = 10
+unit = "minutes"
+output = "both"
+prefix = "CALLISTO_WARM_"
+trigger_start = "automatic"
+trigger_stop = "automatic"
+instructions = """
+WARM: mantenha a fonte com o atenuador de 12 dB e nao toque nos cabos.
+"""

@@ -12,6 +12,8 @@ Last modified: 2026-11-29
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from callisto.application.pipeline import PipelineRunner, StepResult
@@ -41,6 +43,7 @@ class FakeBackend:
         self.overview_seconds = overview_seconds
         self.ok = ok
         self.applied: list[PipelineStep] = []
+        self.start_seconds = 0.0
         self.started = 0
         self.stopped = 0
         self.overviews = 0
@@ -50,6 +53,7 @@ class FakeBackend:
 
     def start_recording(self) -> bool:
         self.started += 1
+        self.clock.t += self.start_seconds
         return self.ok
 
     def stop_recording(self) -> None:
@@ -225,3 +229,60 @@ def test_step_result_serializavel() -> None:
         status="ok",
     )
     assert resultado.as_dict()["antenna_mode"] == 37
+
+
+def test_instructions_da_etapa_aparecem_no_log() -> None:
+    clock = FakeClock()
+    backend = FakeBackend(clock)
+    logs: list[str] = []
+    pipeline = Pipeline(
+        steps=[
+            PipelineStep(
+                name="cold_ovs",
+                measurement_mode=8,
+                antenna_mode=1,
+                interval=60,
+                n_sweeps=1,
+                instructions="Conecte a carga de 50 ohms.\nConfira o cabo.",
+            )
+        ]
+    )
+    _runner(clock, backend, logs).run(pipeline, assume_yes=True)
+    texto = "\n".join(logs)
+    assert "Conecte a carga de 50 ohms." in texto
+    assert "Confira o cabo." in texto
+
+
+def test_summary_e_serializavel_em_json() -> None:
+    """O resumo vira ``pipeline_summary.json``; 'modes' precisa ser lista."""
+
+    clock = FakeClock()
+    backend = FakeBackend(clock)
+    logs: list[str] = []
+    pipeline = Pipeline(
+        steps=[
+            PipelineStep(name="cold01", measurement_mode=3, interval=3),
+            PipelineStep(name="cold02", measurement_mode=8, interval=60, n_sweeps=1),
+        ]
+    )
+    runner = _runner(clock, backend, logs)
+    resumo = runner.summary(runner.run(pipeline, assume_yes=True))
+    texto = json.dumps(resumo, ensure_ascii=False)
+    assert '"modes"' in texto
+    assert resumo["modes"] == ["gravacao continua", "spectral overview"]
+
+
+def test_modo_3_conta_duracao_a_partir_do_fluxo_iniciado() -> None:
+    """Handshake/EEPROM do start_recording() nao encurta a aquisicao."""
+
+    clock = FakeClock()
+    backend = FakeBackend(clock)
+    backend.start_seconds = 10.0
+    logs: list[str] = []
+    pipeline = Pipeline(
+        steps=[PipelineStep(name="cold01", measurement_mode=3, interval=5)]
+    )
+    result = _runner(clock, backend, logs).run(pipeline, assume_yes=True)[0]
+    # 10 s de setup + 5 s de aquisicao.
+    assert clock.t == pytest.approx(15.0)
+    assert result.elapsed_s == pytest.approx(15.0)

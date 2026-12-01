@@ -48,11 +48,14 @@ trigger_stop = "automatic"
 | `prefix` | `CALLISTO_` | prefixo dos arquivos gerados |
 | `trigger_start` | `automatic` | `operator` espera `Enter` antes de começar |
 | `trigger_stop` | `automatic` | `operator` espera `Enter` antes de seguir |
+| `instructions` | — | texto mostrado ao operador antes da etapa (carga/cabo) |
 
 ### Semântica de duração
 
 - **Modo 3** (gravação contínua): roda por `interval`; `n_sweeps` é ignorado
-  (registrado como aviso), porque a duração vem do relógio.
+  (registrado como aviso), porque a duração vem do relógio. A janela conta a
+  partir do fluxo já iniciado, então o handshake/verificação da EEPROM do
+  `start_recording()` não encurta a aquisição.
 - **Modo 8** (overview): repete `overview_once` até completar `n_sweeps` **ou**
   até cumprir `interval`, o que vier primeiro — cada overview leva ~40 s, então
   `interval = 300` com `n_sweeps = 10` termina em ~300 s (7 overviews) ou em
@@ -66,6 +69,16 @@ caminho de RF (antena, unidade de calibração e híbridos). Ver
 `docs/configurations.md`: `01` Tcold, `02` Twarm, `03` Thot, `04` Tsky durante a
 calibração, `00` e `05…63` Tsky em observação normal. Os valores usados nos
 pipelines do BINGO são `37` (cold), `39` (hot) e `63` (céu).
+
+O daemon envia sempre **dois dígitos por campo**
+(`FS{focus:02d}{focus-1:02d}`, ex.: `FS0100`, `FS0302`, `FS6362`). No firmware
+V1.8 o código é lido como os dois primeiros dígitos do argumento: `FS0100`
+resulta em `FPUcodex=1`, enquanto o formato `%i%i` do `callisto.c` para códigos
+de um dígito (`FS10`) resulta em `FPUcodex=10`. Por isso a forma com dois
+dígitos é obrigatória para `01…09`.
+
+Exemplo de campanha de calibração com as três cargas e gatilho de operador em
+cada etapa: `observations/calibracao_ganho_v1/settings.toml`.
 
 O `antenna_mode` **não** altera o `callisto.cfg`: o valor efetivo é enviado
 como `fsxy` e gravado por varredura em `beam_0/band_*/astronomy_data/focuscode`
@@ -90,8 +103,9 @@ etapas. Com `cold` em `COLD_` e `hot` em `HOT_` saem dois arquivos:
 `COLD_BINGO_<ts1>.h5` e `HOT_BINGO_<ts2>.h5`.
 
 No modo batch a rotação por tempo (`[filetime]`) fica **desligada** — um
-arquivo por prefixo, que é o que garante o comportamento acima. Para reativar
-(arquivos fatiados a cada N segundos) use `callisto-pipeline --filetime N`.
+arquivo por prefixo, que é o que garante o comportamento acima. Isso vale
+também para o FITS canônico do modo `legacy` (`filetime=0` = sem rotação). Para
+reativar (arquivos fatiados a cada N segundos) use `callisto-pipeline --filetime N`.
 
 ## Execução
 

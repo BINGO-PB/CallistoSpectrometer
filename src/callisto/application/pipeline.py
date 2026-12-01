@@ -155,6 +155,9 @@ class PipelineRunner:
                 step.name,
                 step.describe(),
             )
+            for linha in step.instructions.splitlines():
+                if linha.strip():
+                    self._logger(1, "    %s", linha.strip())
             resultados.append(self._run_step(step, assume_yes))
         return resultados
 
@@ -213,9 +216,12 @@ class PipelineRunner:
         if not self._backend.start_recording():
             self._logger(0, "Etapa %s: falha ao iniciar a gravacao", step.name)
             return "falha ao iniciar", 0
+        # A duracao conta a partir do fluxo iniciado: o start_recording()
+        # inclui handshake/verificacao da EEPROM e nao pode consumir a janela.
+        t_inicio = self._clock()
         duracao = step.duration_s
         while True:
-            restante = duracao - (self._clock() - t0)
+            restante = duracao - (self._clock() - t_inicio)
             if restante <= 0:
                 break
             self._espera(min(self._poll_s, restante))
@@ -249,9 +255,12 @@ class PipelineRunner:
             "generated_utc": _utc_iso(),
             "steps": [r.as_dict() for r in resultados],
             "total_elapsed_s": round(total, 1),
-            "modes": {
-                MEASUREMENT_MODE_NAMES.get(r.measurement_mode, "?") for r in resultados
-            },
+            "modes": sorted(
+                {
+                    MEASUREMENT_MODE_NAMES.get(r.measurement_mode, "?")
+                    for r in resultados
+                }
+            ),
         }
 
 

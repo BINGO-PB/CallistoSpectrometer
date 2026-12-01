@@ -70,3 +70,46 @@ def test_legacy_writer_rotates_fits_and_hdf5(tmp_path: Path) -> None:
             assert second["beam_0/band_0/astronomy_data/data"].shape == (5, 4)
         finally:
             second.close()
+
+
+def test_legacy_writer_filetime_zero_nao_rotaciona(tmp_path: Path) -> None:
+    """No modo batch (filetime=0) a etapa inteira fica em um único par."""
+
+    h5py = pytest.importorskip("h5py")
+    fits = pytest.importorskip("astropy.io.fits")
+    pytest.importorskip("numpy")
+
+    channels = [900.0, 901.0, 902.0, 903.0]
+    config = Config(
+        datadir=str(tmp_path / "data"),
+        ovsdir=str(tmp_path / "ovs"),
+        logdir=str(tmp_path / "log"),
+        frqfile="frq00400.cfg",
+        instrument="TEST",
+        nchannels=4,
+        filetime=0,
+        focuscode=1,
+        agclevel=50,
+        output_format="hdf5",
+    )
+    engine = LegacyWriterEngine(
+        config=config,
+        get_channel_frequencies=lambda: list(channels),
+        utc_iso_from_us=lambda us: f"TS-{us}",
+        logger=lambda *args: None,
+    )
+    start = 1_800_000_000_000_000
+    engine.start_run(start, focuscode=1, agclevel=50, pixel_rate=8)
+    for index in range(25):
+        engine.submit(bytes([10 + index, 20, 30, 40]), start + index * 500_000)
+    engine.close_run()
+
+    fits_files = sorted((tmp_path / "data").glob("*.fit"))
+    h5_files = sorted((tmp_path / "data").glob("*.h5"))
+    assert len(fits_files) == 1
+    assert len(h5_files) == 1
+    with fits.open(fits_files[0]) as hdul:
+        assert hdul[0].data.shape == (4, 25)
+        assert int(hdul[0].header["PWM_VAL"]) == 50
+    with h5py.File(h5_files[0], "r") as handle:
+        assert handle["beam_0/band_0/astronomy_data/data"].shape == (25, 4)

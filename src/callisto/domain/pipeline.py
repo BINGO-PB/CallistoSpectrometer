@@ -80,6 +80,9 @@ class PipelineStep(BaseModel):
         Prefixo dos arquivos gerados.
     trigger_start, trigger_stop:
         ``automatic`` segue direto; ``operator`` espera confirmação.
+    instructions:
+        Texto livre mostrado ao operador antes da etapa (ex.: qual carga
+        conectar na entrada do receptor). Pode ter várias linhas.
     """
 
     name: str
@@ -92,6 +95,7 @@ class PipelineStep(BaseModel):
     prefix: str = "CALLISTO_"
     trigger_start: Literal["automatic", "operator"] = "automatic"
     trigger_stop: Literal["automatic", "operator"] = "automatic"
+    instructions: str = ""
 
     @field_validator("measurement_mode")
     @classmethod
