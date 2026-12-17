@@ -519,6 +519,7 @@ def test_overview_records_t_start_and_rf_state(tmp_path) -> None:
     cfg.output_format = "hdf5"
     cfg.unified_hdf5 = True
     cfg.focuscode = 59
+    cfg.filetime = 0  # um único arquivo: o teste verifica o overview, não a rotação
     engine.set_rf_state(focuscode=63, agclevel=100)
     engine.start_run(1_700_000_000 * 1_000_000)
     engine.save_overview_hdf5(
