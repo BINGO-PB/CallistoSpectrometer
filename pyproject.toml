@@ -48,7 +48,7 @@ dev = [
   "tomli>=2.0; python_version < '3.11'",
 ]
 zmq = [
-  "pyzmq>=25",
+  "pyzmq>=27.3.0",
 ]
 notebooks = [
   "ipykernel>=6.29",
