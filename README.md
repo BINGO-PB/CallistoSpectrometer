@@ -4,7 +4,7 @@ Daemon em Python para aquisição de dados de espectrômetros Callisto
 (e-Callisto), com arquitetura hexagonal, escritores FITS/HDF5 e streaming
 opcional via ZeroMQ para pipelines de análise (BINGO / KUNLUN).
 
-[![CI](https://github.com/BINGO-PB/callisto/actions/workflows/ci.yml/badge.svg)](https://github.com/BINGO-PB/callisto/actions/workflows/ci.yml)
+[![CI](https://github.com/BINGO-PB/CallistoSpectrometer/actions/workflows/ci.yml/badge.svg)](https://github.com/BINGO-PB/CallistoSpectrometer/actions/workflows/ci.yml)
 
 ## Funcionalidades
 

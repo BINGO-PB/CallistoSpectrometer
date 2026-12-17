@@ -162,5 +162,5 @@ ignore_missing_imports = true
 [project.urls]
 Homepage = "https://bingo.github.io/callisto"
 Documentation = "https://readthedocs.org"
-Repository = "https://github.com/BINGO-PB/callisto"
-Issues = "https://github.com/BINGO-PB/callisto/issues"
+Repository = "https://github.com/BINGO-PB/CallistoSpectrometer"
+Issues = "https://github.com/BINGO-PB/CallistoSpectrometer/issues"
