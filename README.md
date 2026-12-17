@@ -5,6 +5,8 @@ Daemon em Python para aquisição de dados de espectrômetros Callisto
 opcional via ZeroMQ para pipelines de análise (BINGO / KUNLUN).
 
 [![CI](https://github.com/BINGO-PB/CallistoSpectrometer/actions/workflows/ci.yml/badge.svg)](https://github.com/BINGO-PB/CallistoSpectrometer/actions/workflows/ci.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/)
 
 ## Funcionalidades
 

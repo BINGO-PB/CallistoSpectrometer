@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: >-
+  If you use this software, please cite it using the metadata from this file
+  and reference the BINGO Collaboration.
+type: software
+title: "CallistoSpectrometer — Python daemon for e-Callisto receivers"
+authors:
+  - name: "BINGO Collaboration"
+  - name: "BINGO-PB Team"
+    website: "https://bingotelescope.org"
+repository-code: "https://github.com/BINGO-PB/CallistoSpectrometer"
+url: "https://bingotelescope.org"
+abstract: >-
+  Python asynchronous daemon and calibration unit control for e-Callisto radio spectrometer receivers, with FITS/HDF5 writers, scheduling and ZeroMQ streaming.
+keywords:
+  - radio astronomy
+  - cosmology
+  - BINGO telescope
+  - 21cm intensity mapping
+license: GPL-3.0-only
+version: "1.0.0"
+date-released: 2026-12-17
